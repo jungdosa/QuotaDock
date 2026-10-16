@@ -56,7 +56,7 @@ $syso = Join-Path $repo "cmd\quotadock\rsrc_windows_amd64.syso"
 & $rsrc -ico (Join-Path $repo "assets\icon.ico") -arch amd64 -o $syso
 if ($LASTEXITCODE -ne 0) { throw "아이콘 리소스 생성 실패" }
 
-$ldflags = "-H windowsgui -X main.version=$Version -s -w"
+$ldflags = "-H windowsgui -X main.version=$Version -X github.com/jungdosa/QuotaDock/internal/diagnostics.LogProfile=release -s -w"
 go build -trimpath -ldflags $ldflags -o "$dist\quotadock.exe" ./cmd/quotadock
 $buildExit = $LASTEXITCODE
 Remove-Item $syso -ErrorAction SilentlyContinue  # 저장소 오염 방지
@@ -98,6 +98,7 @@ $report = @"
 - 빌드 시각: (스크립트 실행 시점)
 - Go: $goVer
 - CGO: 활성 (MinGW-w64)
+- 진단 로그: release (반복 성공·레이아웃 기록 제외, 최대 256 KiB)
 - 서명: NotSigned (인증서 없음 — §13에 따라 실패로 위장하지 않음)
 
 ## 산출물

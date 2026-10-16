@@ -34,6 +34,35 @@ type RuntimeOptions struct {
 	RunID     string
 	Level     slog.Level
 	Now       func() time.Time
+	Events    []string
+	MaxBytes  int64
+}
+
+// LogProfile is set to "release" by the Windows release build. Ordinary Go
+// builds retain the full developer diagnostics without a machine-specific path.
+var LogProfile = "development"
+
+const FullLogMarkerName = "diagnostics.full"
+
+// Release builds keep only lifecycle, connection-state, and exceptional
+// events. Successful periodic refreshes and routine layout measurements are
+// useful during development but need not accumulate on users' PCs.
+var releaseEvents = []string{
+	"app.start", "app.exit", "provider.state", "antigravity.cli.tripped",
+	"session.invalidate", "session.reconnect", "web.signin",
+	"webauth.profile_migrate", "display.change", "window.uncloak",
+	"render.blank",
+}
+
+func defaultLogPolicy(profile, directory string) ([]string, int64) {
+	if profile == "release" {
+		// The marker is local to this user profile and is never packaged. It lets
+		// the developer or a consenting user collect full logs from a release build.
+		if _, err := os.Stat(filepath.Join(directory, FullLogMarkerName)); err != nil {
+			return releaseEvents, NormalMaxBytes / 4
+		}
+	}
+	return appEvents, NormalMaxBytes
 }
 
 func LocalDataDirectory() (string, error) {
@@ -60,11 +89,14 @@ func NewDefault(version string) (*Runtime, error) {
 	if err != nil {
 		return nil, err
 	}
+	events, maximum := defaultLogPolicy(LogProfile, directory)
 	return NewRuntime(RuntimeOptions{
 		Directory: directory,
 		Version:   version,
 		RunID:     run,
 		Level:     LevelFromEnvironment(os.Getenv),
+		Events:    events,
+		MaxBytes:  maximum,
 	})
 }
 
@@ -75,7 +107,13 @@ func NewRuntime(options RuntimeOptions) (*Runtime, error) {
 	if options.Now == nil {
 		options.Now = time.Now
 	}
-	normal, err := newFileLogger(filepath.Join(options.Directory, NormalLogName), options.Version, options.RunID, NormalMaxBytes, options.Level, appEvents)
+	if options.Events == nil {
+		options.Events = appEvents
+	}
+	if options.MaxBytes == 0 {
+		options.MaxBytes = NormalMaxBytes
+	}
+	normal, err := newFileLogger(filepath.Join(options.Directory, NormalLogName), options.Version, options.RunID, options.MaxBytes, options.Level, options.Events)
 	if err != nil {
 		return nil, err
 	}

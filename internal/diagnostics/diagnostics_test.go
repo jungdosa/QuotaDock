@@ -8,7 +8,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -415,6 +417,65 @@ func TestLocalDataDirectoryUsesUserCacheNotConfiguration(t *testing.T) {
 	}
 	if got != filepath.Join(cache, "QuotaDock") {
 		t.Fatalf("local diagnostic path=%q", got)
+	}
+}
+
+func TestReleaseLogPolicyKeepsUsefulEventsWithoutPeriodicSuccessNoise(t *testing.T) {
+	directory := t.TempDir()
+	events, maximum := defaultLogPolicy("release", directory)
+	if maximum != NormalMaxBytes/4 || slices.Contains(events, "provider.refresh") || !slices.Contains(events, "render.blank") {
+		t.Fatalf("release log policy: events=%v maximum=%d", events, maximum)
+	}
+	runtime, err := NewRuntime(RuntimeOptions{
+		Directory: directory, Version: "9.9.9-test", RunID: "release-run",
+		Level: slog.LevelInfo, Events: events, MaxBytes: maximum,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime.LogStart("mode", "compact")
+	runtime.Logger().Info("provider.refresh", "provider", "codex", "ok", true)
+	runtime.Logger().Info("render.blank", "action", "repaint")
+	if err := runtime.Close(); err != nil {
+		t.Fatal(err)
+	}
+	records := readJSONLines(t, filepath.Join(directory, NormalLogName))
+	if len(records) != 2 || records[0]["msg"] != "app.start" || records[1]["msg"] != "render.blank" {
+		t.Fatalf("release records=%v", records)
+	}
+}
+
+func TestFullLogMarkerIsLocalOptInForReleaseBuild(t *testing.T) {
+	directory := t.TempDir()
+	if err := os.WriteFile(filepath.Join(directory, FullLogMarkerName), []byte("enabled\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, profile := range []string{"release", "development"} {
+		events, maximum := defaultLogPolicy(profile, directory)
+		if maximum != NormalMaxBytes || !slices.Contains(events, "provider.refresh") || !slices.Contains(events, "runtime.stats") {
+			t.Fatalf("%s log policy: events=%v maximum=%d", profile, events, maximum)
+		}
+	}
+}
+
+func TestNewDefaultReleaseBuildDropsPeriodicSuccessWithoutLocalOptIn(t *testing.T) {
+	if runtime.GOOS != "windows" || LogProfile != "release" {
+		t.Skip("exercise with the Windows release link flags")
+	}
+	root := t.TempDir()
+	t.Setenv("LOCALAPPDATA", root)
+	diagnosticRuntime, err := NewDefault("9.9.9-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	diagnosticRuntime.LogStart()
+	diagnosticRuntime.Logger().Info("provider.refresh", "provider", "codex", "ok", true)
+	if err := diagnosticRuntime.Close(); err != nil {
+		t.Fatal(err)
+	}
+	records := readJSONLines(t, filepath.Join(root, "QuotaDock", NormalLogName))
+	if len(records) != 1 || records[0]["msg"] != "app.start" {
+		t.Fatalf("default release records=%v", records)
 	}
 }
 
