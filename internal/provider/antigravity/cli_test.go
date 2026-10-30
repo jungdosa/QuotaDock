@@ -164,7 +164,7 @@ func TestCLIEnvironmentAllowlist(t *testing.T) {
 	want := []string{"PATH", "SYSTEMROOT", "WINDIR", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "LOCALAPPDATA", "APPDATA", "TEMP", "TMP", "PROGRAMDATA"}
 	var requested []string
 	env := cliEnvironment(func(key string) string { requested = append(requested, key); return "fake" })
-	if !reflect.DeepEqual(requested, want) || len(env) != len(want) {
+	if !reflect.DeepEqual(requested, want) || len(env) != len(want)+1 {
 		t.Fatal("child environment allowlist changed")
 	}
 	for _, entry := range env {
@@ -174,8 +174,24 @@ func TestCLIEnvironmentAllowlist(t *testing.T) {
 			}
 		}
 	}
-	if empty := cliEnvironment(func(string) string { return "" }); empty == nil || len(empty) != 0 {
-		t.Fatal("nil environment would inherit credentials")
+	if empty := cliEnvironment(func(string) string { return "" }); !reflect.DeepEqual(empty, []string{"AGY_CLI_DISABLE_AUTO_UPDATE=true"}) {
+		t.Fatal("empty parent environment lost the fixed background-update guard")
+	}
+}
+
+func TestCLIUsageProbeDisablesBackgroundUpdater(t *testing.T) {
+	for _, inherited := range []string{"", "1", "false", "true"} {
+		t.Run(inherited, func(t *testing.T) {
+			env := cliEnvironment(func(key string) string {
+				if key == "AGY_CLI_DISABLE_AUTO_UPDATE" {
+					return inherited
+				}
+				return ""
+			})
+			if !reflect.DeepEqual(env, []string{"AGY_CLI_DISABLE_AUTO_UPDATE=true"}) {
+				t.Fatalf("usage probe can spawn the background updater: %v", env)
+			}
+		})
 	}
 }
 

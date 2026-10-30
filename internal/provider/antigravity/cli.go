@@ -282,14 +282,18 @@ func cliRetryableLoginFailure(text string) bool {
 }
 
 func cliEnvironment(getenv func(string) string) []string {
-	// A non-nil empty slice prevents exec from inheriting the parent environment.
-	env := make([]string, 0, 11)
+	// An explicit environment prevents inheriting provider credentials.
+	env := make([]string, 0, 12)
 	for _, name := range []string{"PATH", "SYSTEMROOT", "WINDIR", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "LOCALAPPDATA", "APPDATA", "TEMP", "TMP", "PROGRAMDATA"} {
 		if value := getenv(name); value != "" {
 			env = append(env, name+"="+value)
 		}
 	}
-	return env
+	// A quota probe must not start agy's self-updater: its re-executed child
+	// can open Windows Terminal despite the outer process's no-window flags.
+	// Force the documented literal "true" ("1" is not accepted), only in
+	// this child's environment; interactive CLI updates remain unchanged.
+	return append(env, "AGY_CLI_DISABLE_AUTO_UPDATE=true")
 }
 
 func parseCLIQuota(raw []byte) (json.RawMessage, error) {
