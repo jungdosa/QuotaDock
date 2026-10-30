@@ -7,6 +7,27 @@ plus checksums for its binaries.
 Versions follow [Semantic Versioning](https://semver.org/). The project reaches 1.0.0 once
 Windows feature verification is finished.
 
+## [0.7.79] — 2026-10-30
+
+This release includes the local installation and diagnostics improvements from 0.7.78.
+
+### Fixed
+
+- Antigravity quota checks disable the CLI's automatic updater for that child process,
+  preventing its updater from briefly opening Windows Terminal during background refreshes.
+- Temporary connection failures and empty usage responses keep the last successful reading
+  for up to five minutes from its measurement time. Repeated refreshes do not shorten or
+  extend that grace period; sign-in failures still appear immediately.
+- Unavailable-provider errors display a translated message in all twelve languages instead
+  of the raw `error.unavailable` key.
+- Local installations verify installer and executable checksums, confirm the installed
+  version, and restart QuotaDock if it was running.
+
+### Changed
+
+- Release diagnostics omit routine successful refresh and layout events and bound log size
+  unless full local diagnostics are explicitly enabled.
+
 ## [0.7.77] — 2026-10-16
 
 This release accumulates the work since 0.7.59.
