@@ -1,4 +1,5 @@
 {
+  "error.unavailable": "공급자에 연결할 수 없습니다.",
   "tray.show": "앱 표시",
   "tray.settings": "설정",
   "tray.normal": "일반 모드",

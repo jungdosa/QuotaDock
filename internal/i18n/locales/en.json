@@ -1,4 +1,5 @@
 {
+  "error.unavailable": "The provider is unavailable.",
   "tray.show": "Show app",
   "tray.settings": "Settings",
   "tray.normal": "Normal mode",

@@ -51,12 +51,11 @@ type LaneState struct {
 	StaleFor int
 }
 
-// StaleRefreshLimit is how many consecutive failed refreshes a lane keeps
-// showing its last good reading for before it shows the failure instead. A
-// single missed minute is almost always the network or the service taking
-// its time, and blanking the lane for it turned every blip into a visible
-// outage; a provider that stays down for this long is reported as down.
-const StaleRefreshLimit = 3
+// StaleReadingMaxAge bounds how long a lane can display its last successful
+// measurement through a temporary failure. Use elapsed time rather than a
+// refresh count so a shorter polling interval or repeated manual refreshes
+// cannot turn one brief outage into a blank lane.
+const StaleReadingMaxAge = 5 * time.Minute
 
 // transientRefreshError reports whether a failure is the kind that passes on
 // its own. A sign-in that expired or a CLI that is missing needs the user, so
@@ -65,7 +64,7 @@ const StaleRefreshLimit = 3
 // tried again next refresh before anyone is told.
 func transientRefreshError(code model.ErrorCode) bool {
 	switch code {
-	case model.ErrTimeout, model.ErrUnavailable, model.ErrInvalidResponse, model.ErrProcessExited:
+	case model.ErrTimeout, model.ErrUnavailable, model.ErrInvalidResponse, model.ErrProcessExited, model.ErrUsageUnavailable:
 		return true
 	}
 	return false
@@ -74,11 +73,11 @@ func transientRefreshError(code model.ErrorCode) bool {
 // keepLastReading decides whether a lane whose refresh just failed should go
 // on showing the reading it had. It does so only while the failure is
 // transient, the lane really had a reading, and the limit is not yet reached.
-func keepLastReading(prior LaneState, code model.ErrorCode) (LaneState, bool) {
+func keepLastReading(prior LaneState, code model.ErrorCode, now time.Time) (LaneState, bool) {
 	if !transientRefreshError(code) || prior.Status != model.StatusConnected || len(prior.Rows) == 0 {
 		return LaneState{}, false
 	}
-	if prior.StaleFor >= StaleRefreshLimit {
+	if prior.FetchedAt.IsZero() || now.Before(prior.FetchedAt) || now.Sub(prior.FetchedAt) >= StaleReadingMaxAge {
 		return LaneState{}, false
 	}
 	return prior, true
@@ -208,13 +207,25 @@ func (c *Controller) Refresh(ctx context.Context) ViewState {
 			continue
 		}
 		lane.Plan = outcome.Snapshot.Plan
+		// An empty response is valid for a new account, but should not erase a
+		// recent measurement during a temporary gap in the usage response.
+		if outcome.Err == nil && len(outcome.Snapshot.Limits) == 0 && len(prior[lane.Provider].Rows) > 0 {
+			outcome.Err = model.SafeError{Code: model.ErrUsageUnavailable, Key: "error.usage_unavailable"}
+		}
 		if outcome.Err != nil {
 			var safe model.SafeError
-			if errors.As(outcome.Err, &safe) {
+			switch {
+			case errors.As(outcome.Err, &safe):
 				lane.Error = safe.Code
 				lane.ErrorKey = safe.Key
+			case errors.Is(outcome.Err, context.DeadlineExceeded), errors.Is(outcome.Err, context.Canceled):
+				// A request group can return the context error directly, while
+				// inspection still reports connected with no error code.
+				lane.Error, lane.ErrorKey = model.ErrTimeout, "error.timeout"
+			default:
+				lane.Error, lane.ErrorKey = model.ErrUnavailable, "error.unavailable"
 			}
-			if kept, keep := keepLastReading(prior[lane.Provider], lane.Error); keep {
+			if kept, keep := keepLastReading(prior[lane.Provider], lane.Error, next.LastRefresh); keep {
 				// The lane stays connected and keeps its rows; the error code
 				// rides along so the state log still records the failure and
 				// the connection card can say the reading is being held.
@@ -233,6 +244,9 @@ func (c *Controller) Refresh(ctx context.Context) ViewState {
 		}
 		lane.Status = model.StatusConnected
 		lane.FetchedAt = outcome.Snapshot.FetchedAt
+		if lane.FetchedAt.IsZero() {
+			lane.FetchedAt = next.LastRefresh
+		}
 		lane.Credits = outcome.Snapshot.Credits
 		for _, limit := range outcome.Snapshot.Limits {
 			// A limit only reads as "unknown" when the provider says so; Grok

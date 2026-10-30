@@ -32,6 +32,22 @@ func TestTranslationMissingKeyDetection(t *testing.T) {
 	}
 }
 
+func TestUnavailableErrorIsTranslatedInAllLocales(t *testing.T) {
+	catalog, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const key = "error.unavailable"
+	for _, language := range Supported {
+		if got := catalog.Text(language, English, key); got == key || strings.TrimSpace(got) == "" {
+			t.Errorf("%s exposes the unavailable error key: %q", language, got)
+		}
+	}
+	if got := catalog.Text(Korean, English, key); got != "공급자에 연결할 수 없습니다." {
+		t.Errorf("Korean unavailable message = %q", got)
+	}
+}
+
 func TestTranslationMissingKeyDetectionIncludesLocaleKeySetDifferences(t *testing.T) {
 	catalog := &Catalog{translations: map[Language]map[string]string{
 		Korean:  {"only.in.korean": "한국어"},
@@ -60,7 +76,7 @@ func TestLoadAllTwelveLocalesWithoutMissingKeys(t *testing.T) {
 	}
 }
 
-func TestAllLocalesHaveSame179Keys(t *testing.T) {
+func TestAllLocalesHaveSame180Keys(t *testing.T) {
 	catalog, err := Load()
 	if err != nil {
 		t.Fatal(err)
@@ -70,8 +86,8 @@ func TestAllLocalesHaveSame179Keys(t *testing.T) {
 		englishKeys = append(englishKeys, key)
 	}
 	slices.Sort(englishKeys)
-	if len(englishKeys) != 179 {
-		t.Fatalf("English key count = %d, want 179", len(englishKeys))
+	if len(englishKeys) != 180 {
+		t.Fatalf("English key count = %d, want 180", len(englishKeys))
 	}
 	for _, language := range Supported {
 		keys := make([]string, 0, len(catalog.translations[language]))

@@ -48,6 +48,7 @@ const (
 	KeyErrorInitializationFailed = "error.initialization_failed"
 	KeyErrorTimeout              = "error.timeout"
 	KeyErrorInvalidResponse      = "error.invalid_response"
+	KeyErrorUnavailable          = "error.unavailable"
 	KeyErrorUsageUnavailable     = "error.usage_unavailable"
 	KeyErrorQuotaExhausted       = "error.quota_exhausted"
 	KeyNotificationWarning       = "notification.warning"
@@ -335,6 +336,7 @@ var RequiredKeys = []string{
 	KeyErrorInitializationFailed,
 	KeyErrorTimeout,
 	KeyErrorInvalidResponse,
+	KeyErrorUnavailable,
 	KeyErrorUsageUnavailable,
 	KeyErrorQuotaExhausted,
 	KeyNotificationWarning,

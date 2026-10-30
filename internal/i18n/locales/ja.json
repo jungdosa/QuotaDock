@@ -1,4 +1,5 @@
 {
+  "error.unavailable": "プロバイダーに接続できません。",
   "tray.show": "ウィジェットを表示",
   "tray.settings": "設定",
   "tray.normal": "通常モード",

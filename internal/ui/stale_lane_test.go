@@ -2,6 +2,8 @@ package ui
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -70,38 +72,111 @@ func TestATransientFailureKeepsTheLastReading(t *testing.T) {
 	}
 }
 
-// A provider that stays down is reported as down. Holding the numbers past
-// the limit would show a reading as current long after it stopped being one.
-func TestAFailureThatPersistsIsShownAfterTheLimit(t *testing.T) {
+func TestUnclassifiedRefreshFailuresKeepTheLastReading(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		err  error
+		code model.ErrorCode
+	}{
+		{"deadline", context.DeadlineExceeded, model.ErrTimeout},
+		{"wrapped deadline", fmt.Errorf("refresh: %w", context.DeadlineExceeded), model.ErrTimeout},
+		{"canceled", context.Canceled, model.ErrTimeout},
+		{"transport", errors.New("connection interrupted"), model.ErrUnavailable},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			controller, _ := staleController(t)
+			prior := controller.State().Lanes[0]
+			// A provider's inspection can still say connected after its
+			// request group returns a bare context error to the coordinator.
+			controller.coordinator.Providers[model.ProviderClaude] = phase2Provider{inspect: model.StatusConnected, err: test.err}
+			lane := controller.Refresh(context.Background()).Lanes[0]
+			if lane.Status != model.StatusConnected || len(lane.Rows) != 1 || lane.Rows[0].Percent != 42 || lane.Error != test.code || lane.StaleFor != 1 {
+				t.Fatalf("unclassified failure dropped the reading: %+v", lane)
+			}
+			if !lane.FetchedAt.Equal(prior.FetchedAt) {
+				t.Fatal("failure advanced the last successful measurement time")
+			}
+		})
+	}
+}
+
+func TestAnEmptyResponseKeepsTheLastReading(t *testing.T) {
+	controller, _ := staleController(t)
+	controller.coordinator.Providers[model.ProviderClaude] = phase2Provider{inspect: model.StatusConnected}
+	lane := controller.Refresh(context.Background()).Lanes[0]
+	if lane.Status != model.StatusConnected || len(lane.Rows) != 1 || lane.Rows[0].Percent != 42 || lane.Error != model.ErrUsageUnavailable || lane.StaleFor != 1 {
+		t.Fatalf("an empty response dropped the last reading: %+v", lane)
+	}
+	controller.mu.Lock()
+	controller.state.Lanes[0].FetchedAt = time.Now().Add(-StaleReadingMaxAge)
+	controller.mu.Unlock()
+	lane = controller.Refresh(context.Background()).Lanes[0]
+	if len(lane.Rows) != 0 || lane.StaleFor != 0 || lane.Error != model.ErrUsageUnavailable {
+		t.Fatalf("empty responses extended the grace period: %+v", lane)
+	}
+}
+
+// Frequent retries cannot consume the grace period ahead of elapsed time.
+func TestFrequentFailuresKeepTheReadingUntilItExpires(t *testing.T) {
 	controller, fail := staleController(t)
 	*fail = model.ErrUnavailable
 	var lane LaneState
-	for refresh := 1; refresh <= StaleRefreshLimit; refresh++ {
+	for refresh := 1; refresh <= 20; refresh++ {
 		lane = controller.Refresh(context.Background()).Lanes[0]
 		if lane.Status != model.StatusConnected || lane.StaleFor != refresh {
 			t.Fatalf("refresh %d: status=%s stale=%d, want connected and %d", refresh, lane.Status, lane.StaleFor, refresh)
 		}
 	}
+	// Age the last successful measurement without a real-time sleep.
+	controller.mu.Lock()
+	controller.state.Lanes[0].FetchedAt = time.Now().Add(-StaleReadingMaxAge)
+	controller.mu.Unlock()
 	lane = controller.Refresh(context.Background()).Lanes[0]
 	if lane.Status == model.StatusConnected || len(lane.Rows) != 0 {
-		t.Fatalf("after %d held refreshes the lane still shows a reading: %+v", StaleRefreshLimit, lane)
+		t.Fatalf("after the grace period the lane still shows a reading: %+v", lane)
 	}
 	if lane.Error != model.ErrUnavailable {
 		t.Fatalf("the persisting failure was not reported: %q", lane.Error)
 	}
 }
 
-// A recovery clears the hold entirely, so the next blip gets the full limit
-// again rather than the remainder of the last one.
+func TestLastReadingAgeBoundary(t *testing.T) {
+	now := time.Now()
+	prior := LaneState{Status: model.StatusConnected, Rows: []UsageRowState{{Percent: 42}}, StaleFor: 100}
+	for _, test := range []struct {
+		name      string
+		fetchedAt time.Time
+		keep      bool
+	}{
+		{"recent", now.Add(-StaleReadingMaxAge + time.Nanosecond), true},
+		{"expired", now.Add(-StaleReadingMaxAge), false},
+		{"older", now.Add(-StaleReadingMaxAge - time.Second), false},
+		{"unknown age", time.Time{}, false},
+		{"future", now.Add(time.Second), false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			prior.FetchedAt = test.fetchedAt
+			if _, keep := keepLastReading(prior, model.ErrTimeout, now); keep != test.keep {
+				t.Fatalf("keep=%v, want %v", keep, test.keep)
+			}
+		})
+	}
+}
+
+// A recovery replaces the held reading and starts a new grace period.
 func TestARecoveryResetsTheHold(t *testing.T) {
 	controller, fail := staleController(t)
 	*fail = model.ErrTimeout
 	controller.Refresh(context.Background())
 	controller.Refresh(context.Background())
+	prior := controller.State().Lanes[0]
 	*fail = model.ErrNone
 	lane := controller.Refresh(context.Background()).Lanes[0]
 	if lane.StaleFor != 0 || lane.Error != model.ErrNone {
 		t.Fatalf("a good refresh left the hold in place: stale=%d err=%q", lane.StaleFor, lane.Error)
+	}
+	if lane.FetchedAt.IsZero() || lane.FetchedAt.Before(prior.FetchedAt) {
+		t.Fatal("a recovery did not renew the measurement time")
 	}
 	*fail = model.ErrTimeout
 	if lane = controller.Refresh(context.Background()).Lanes[0]; lane.StaleFor != 1 {
@@ -109,14 +184,22 @@ func TestARecoveryResetsTheHold(t *testing.T) {
 	}
 }
 
-// Needing the user is not transient. An expired sign-in shown as "still
-// connected" for three minutes would hide the one thing they have to act on.
+// An expired sign-in must still ask the user to sign in immediately.
 func TestASignInFailureIsShownAtOnce(t *testing.T) {
 	controller, fail := staleController(t)
 	*fail = model.ErrNotLoggedIn
 	lane := controller.Refresh(context.Background()).Lanes[0]
 	if lane.Status == model.StatusConnected || len(lane.Rows) != 0 || lane.StaleFor != 0 {
 		t.Fatalf("a sign-in failure was held like a blip: %+v", lane)
+	}
+}
+
+func TestUsageUnavailableKeepsAPreviouslyMeasuredLane(t *testing.T) {
+	controller, fail := staleController(t)
+	*fail = model.ErrUsageUnavailable
+	lane := controller.Refresh(context.Background()).Lanes[0]
+	if lane.Status != model.StatusConnected || len(lane.Rows) != 1 || lane.Error != model.ErrUsageUnavailable || lane.StaleFor != 1 {
+		t.Fatalf("temporary unavailable usage dropped the reading: %+v", lane)
 	}
 }
 
@@ -131,6 +214,20 @@ func TestTheConnectionCardSaysWhenAReadingIsHeld(t *testing.T) {
 	fresh := LaneState{Provider: model.ProviderClaude, Status: model.StatusConnected}
 	if got, want := view.connectionStatusText(fresh), view.text(i18n.KeyConnected); got != want {
 		t.Fatalf("fresh lane reads %q, want %q", got, want)
+	}
+}
+
+func TestUnavailableLaneStatusIsLocalized(t *testing.T) {
+	view, window := newTestView(t)
+	defer window.Close()
+	view.config.Language = settings.Language(i18n.Korean)
+	lane := LaneState{Provider: model.ProviderAntigravity, Status: model.StatusUnavailable, Error: model.ErrUnavailable, ErrorKey: "error.unavailable"}
+	const want = "공급자에 연결할 수 없습니다."
+	if got := view.laneStatusText(lane); got != want {
+		t.Errorf("usage lane status = %q, want %q", got, want)
+	}
+	if got := view.connectionStatusText(lane); got != want {
+		t.Errorf("connection card status = %q, want %q", got, want)
 	}
 }
 

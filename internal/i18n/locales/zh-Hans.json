@@ -1,4 +1,5 @@
 {
+  "error.unavailable": "无法连接到服务提供商。",
   "tray.show": "显示小组件",
   "tray.settings": "设置",
   "tray.normal": "普通模式",

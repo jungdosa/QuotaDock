@@ -1,4 +1,5 @@
 {
+  "error.unavailable": "Penyedia tidak dapat dihubungi.",
   "tray.show": "Tampilkan widget",
   "tray.settings": "Setelan",
   "tray.normal": "Beralih ke mode normal",

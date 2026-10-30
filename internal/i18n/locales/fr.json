@@ -1,4 +1,5 @@
 {
+  "error.unavailable": "Le fournisseur est indisponible.",
   "tray.show": "Afficher le widget",
   "tray.settings": "Paramètres",
   "tray.normal": "Passer en mode normal",

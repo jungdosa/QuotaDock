@@ -1,4 +1,5 @@
 {
+  "error.unavailable": "Der Anbieter ist nicht erreichbar.",
   "tray.show": "Widget anzeigen",
   "tray.settings": "Einstellungen",
   "tray.normal": "Zum Normalmodus wechseln",
