@@ -105,8 +105,12 @@ func TestDecodeMissingFieldsPreservesDefaults(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !reflect.DeepEqual(config, Default()) {
-			t.Fatalf("empty object decoded to %#v, want defaults %#v", config, Default())
+		want := Default()
+		// A saved file that never recorded a mode keeps the screen it was
+		// already using. Only a missing settings file starts in compact.
+		want.DisplayMode = ModeNormal
+		if !reflect.DeepEqual(config, want) {
+			t.Fatalf("empty object decoded to %#v, want %#v", config, want)
 		}
 	})
 }
@@ -238,8 +242,15 @@ func TestDisplayModeCyclesAndMigratesLegacyCompactSetting(t *testing.T) {
 	}
 	invalid := Default()
 	invalid.DisplayMode = DisplayMode("giant")
-	if got := invalid.Validated().DisplayMode; got != ModeNormal {
-		t.Fatalf("invalid display mode=%q, want normal", got)
+	if got := invalid.Validated().DisplayMode; got != ModeCompact {
+		t.Fatalf("invalid display mode=%q, want compact", got)
+	}
+	if Default().DisplayMode != ModeCompact {
+		t.Fatal("a new install does not start in compact mode")
+	}
+	kept, err := Decode(strings.NewReader(`{"schemaVersion":8,"displayMode":"normal"}`))
+	if err != nil || kept.DisplayMode != ModeNormal {
+		t.Fatalf("an update did not keep the saved display mode: %q %v", kept.DisplayMode, err)
 	}
 
 	path := filepath.Join(t.TempDir(), "settings.json")
@@ -328,7 +339,7 @@ func TestConfigWithoutLaneOrderKeepsTheShippedOrder(t *testing.T) {
 // never rearrange it.
 func TestLaneOrderKeepsTheUserArrangement(t *testing.T) {
 	config := Config{LaneOrder: []string{"codex", "grok", "claude"}}.Validated()
-	want := []string{"codex", "codex-2", "codex-3", "codex-4", "codex-5", "grok", "claude", "claude-auth", "claude-3", "claude-4", "claude-5", "antigravity"}
+	want := []string{"codex", "codex-2", "codex-3", "codex-4", "codex-5", "grok", "grok-2", "grok-3", "grok-4", "grok-5", "claude", "claude-auth", "claude-3", "claude-4", "claude-5", "antigravity"}
 	if !slices.Equal(config.LaneOrder, want) {
 		t.Fatalf("lane order = %v, want %v", config.LaneOrder, want)
 	}
@@ -339,7 +350,7 @@ func TestLaneOrderKeepsTheUserArrangement(t *testing.T) {
 // than hide a provider or draw one twice.
 func TestLaneOrderDropsUnknownAndRepeatedNames(t *testing.T) {
 	config := Config{LaneOrder: []string{"grok", "gemini-cli", "grok", "", "codex"}}.Validated()
-	want := []string{"grok", "codex", "codex-2", "codex-3", "codex-4", "codex-5", "claude", "claude-auth", "claude-3", "claude-4", "claude-5", "antigravity"}
+	want := []string{"grok", "grok-2", "grok-3", "grok-4", "grok-5", "codex", "codex-2", "codex-3", "codex-4", "codex-5", "claude", "claude-auth", "claude-3", "claude-4", "claude-5", "antigravity"}
 	if !slices.Equal(config.LaneOrder, want) {
 		t.Fatalf("lane order = %v, want %v", config.LaneOrder, want)
 	}

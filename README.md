@@ -181,8 +181,12 @@ billable AI requests.
   Antigravity usage comes first from the signed-in Antigravity CLI's read-only usage report
   (`agy -p "/usage" --output-format json`, at most once every five minutes), which starts no
   agent turn and spends no quota; when the CLI is missing or signed out, it comes from the IDE's
-  verified language server on `127.0.0.1`. A CLI report that cannot be verified as read-only
-  stops the CLI path for the rest of the session. There is no
+  verified language server on `127.0.0.1`. That CLI report has no plan name, so the plan chip is
+  filled from the language server's account tier only while the IDE is running, and stays hidden
+  otherwise. A CLI report that cannot be verified as read-only
+  stops the CLI path for the rest of the session. Grok can also use Auth, the same in-app sign-in window as Claude: the password goes to xAI, and usage is read inside that session without copying cookies. Grok usage otherwise comes from `grok.com`, and its plan
+  chip comes from the official CLI settings endpoint on `cli-chat-proxy.grok.com` using the same
+  local CLI token; an unrecognized tier stays hidden. There is no
   credential-entry box, browser-cookie extraction, browser automation, or unofficial web
   scraping.
 - **Secrets stay out of the interface and logs.** Tokens, cookies, and raw credential-file
@@ -193,8 +197,8 @@ billable AI requests.
   `crash.log` in that folder. Secrets and email addresses are redacted before writing, and
   neither log is ever sent anywhere.
 - **Outbound traffic is a short allowlist.** Provider requests may only reach
-  `api.anthropic.com`, `platform.claude.com`, and `grok.com`. The built-in sign-in window may
-  only open pages on `claude.ai`, `anthropic.com`, `grok.com`, and `x.ai`, and its usage reads
+  `api.anthropic.com`, `platform.claude.com`, `grok.com`, and `cli-chat-proxy.grok.com`. The built-in sign-in window may
+  only open pages on `claude.ai`, `anthropic.com`, `grok.com`, `x.ai`, `x.com`, `twitter.com`, `google.com`, `apple.com`, and `github.com`, and its usage reads
   may only reach `claude.ai` and `grok.com`. Update checks may only reach `api.github.com` and
   GitHub's release hosts, and they carry no credentials. The official Codex and Antigravity
   CLIs that QuotaDock starts talk to their own services. Everything else is loopback. No

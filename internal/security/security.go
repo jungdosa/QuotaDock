@@ -59,9 +59,10 @@ func isModulePath(match string) bool {
 // github.com also allows its *.github.com subdomains.
 var officialDomains = []string{"anthropic.com", "claude.ai", "claude.com", "openai.com", "chatgpt.com", "google.com", "github.com", "x.ai"}
 var providerRequestHosts = map[string]struct{}{
-	"api.anthropic.com":   {},
-	"grok.com":            {},
-	"platform.claude.com": {},
+	"api.anthropic.com":       {},
+	"grok.com":                {},
+	"cli-chat-proxy.grok.com": {},
+	"platform.claude.com":     {},
 }
 
 // Exact-host matching, unlike officialDomains. github.com is required because a
@@ -78,7 +79,7 @@ var updateRequestHosts = map[string]struct{}{
 // navigate to while the user signs in. Suffix matching admits the login and
 // Cloudflare-challenge subdomains claude.ai bounces through; it never widens
 // to where credentials are sent, which stays the exact-host fetch allowlist.
-var authWebNavigationDomains = []string{"claude.ai", "anthropic.com", "grok.com", "x.ai"}
+var authWebNavigationDomains = []string{"claude.ai", "anthropic.com", "grok.com", "x.ai", "x.com", "twitter.com", "google.com", "apple.com", "github.com"}
 
 // authWebFetchHosts are the exact hosts the hidden auth fetch may call. This
 // is the credentialed surface, so it is a closed set, not suffix-matched.

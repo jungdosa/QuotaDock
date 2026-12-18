@@ -401,6 +401,7 @@ func (v *View) SetConfig(config settings.Config) {
 	oldShowClaudeAuth := v.config.ShowClaudeAuth
 	oldClaudeAccounts := v.config.ClaudeAccounts
 	oldCodexAccounts, oldShowCodex := v.config.CodexAccounts, v.config.ShowCodex
+	oldGrokAccounts := v.config.GrokAccounts
 	oldNanoVertical := v.config.NanoVertical
 	current := v.screen
 
@@ -414,8 +415,23 @@ func (v *View) SetConfig(config settings.Config) {
 	// Nano's orientation moves the title bar from the top edge to the right one,
 	// which is a different frame rather than a different arrangement inside the
 	// same one, so it rebuilds like a theme or language change does.
-	if (oldLanguage != v.config.Language || oldTheme != v.config.Theme || oldWarningsEnabled != v.config.WarningsEnabled || oldShowClaude != v.config.ShowClaude || oldShowClaudeAuth != v.config.ShowClaudeAuth || oldClaudeAccounts != v.config.ClaudeAccounts || oldCodexAccounts != v.config.CodexAccounts || oldShowCodex != v.config.ShowCodex || oldNanoVertical != v.config.NanoVertical) && v.Root != nil {
+	if (oldLanguage != v.config.Language || oldTheme != v.config.Theme || oldWarningsEnabled != v.config.WarningsEnabled || oldShowClaude != v.config.ShowClaude || oldShowClaudeAuth != v.config.ShowClaudeAuth || oldShowCodex != v.config.ShowCodex || oldNanoVertical != v.config.NanoVertical) && v.Root != nil {
 		v.rebuildScreens(current)
+		v.resizeCurrentWidget()
+		return
+	}
+	if (oldClaudeAccounts != v.config.ClaudeAccounts || oldCodexAccounts != v.config.CodexAccounts || oldGrokAccounts != v.config.GrokAccounts) && v.Root != nil {
+		// Adding or removing an account changes the connection list. Rebuilding
+		// the usage screens here made the + and − buttons wait on the whole window.
+		v.Settings = v.buildSettings()
+		if len(v.Root.Objects) >= 4 {
+			v.Root.Objects[3] = v.Settings
+			v.Root.Refresh()
+		}
+		if current == SettingsScreen {
+			v.Show(SettingsScreen)
+		}
+		v.refreshLastRefreshText()
 		v.resizeCurrentWidget()
 		return
 	}
@@ -593,6 +609,9 @@ func (v *View) themeTooltip() string {
 }
 
 func (v *View) refreshTooltip() string {
+	if v.refreshing {
+		return v.text(i18n.KeyLoading)
+	}
 	return fmt.Sprintf(v.text(i18n.KeyTooltipRefresh), v.formatTimestamp(v.state.LastRefresh))
 }
 
@@ -765,6 +784,7 @@ func (v *View) SetRefreshing(refreshing bool) {
 	}
 	v.refreshing = refreshing
 	v.noteActivity()
+	v.refreshLastRefreshText()
 	for _, button := range v.refreshButtons {
 		if refreshing {
 			button.SetIcon(busyResource(v.colors))
@@ -929,6 +949,9 @@ func (v *View) renderNormalBody() {
 func (v *View) renderCompactBody() { v.syncCompactBody() }
 func (v *View) renderNanoBody()    { v.syncNanoBody() }
 func (v *View) lastRefreshLabel() string {
+	if v.refreshing {
+		return v.text(i18n.KeyLoading)
+	}
 	return fmt.Sprintf(v.text(i18n.KeyLastRefresh), v.formatTimestamp(v.state.LastRefresh))
 }
 func (v *View) refreshLastRefreshText() {
@@ -1022,8 +1045,10 @@ func (v *View) laneVisible(id model.ProviderID) bool {
 		return v.config.ShowCodex && model.CodexAccountIndex(id) <= accountCount(v.config, id)
 	case model.ProviderAntigravity:
 		return v.config.ShowAGGemini || v.config.ShowAGClaude
-	case model.ProviderGrok:
-		return v.config.ShowGrok
+	default:
+		if model.IsGrokAccount(id) {
+			return v.config.ShowGrok && model.GrokAccountIndex(id) <= accountCount(v.config, id)
+		}
 	}
 	return false
 }
@@ -1049,7 +1074,7 @@ func (v *View) visibleLanes() []LaneState {
 			out = append(out, lane)
 			continue
 		}
-		if model.IsCodexAccount(id) {
+		if model.IsCodexAccount(id) || model.IsGrokAccount(id) {
 			lane.Name = accountDisplayName(v.config, id)
 		}
 		switch id {
@@ -1071,9 +1096,6 @@ func (v *View) visibleLanes() []LaneState {
 func claudeAccountDisplayName(config settings.Config, id model.ProviderID, dual bool) string {
 	if !dual {
 		return "Claude"
-	}
-	if label := config.AccountLabels[string(id)]; label != "" {
-		return label
 	}
 	// The first two keep the names they have always had; later accounts are
 	// numbered until the user names them.
@@ -1151,8 +1173,8 @@ func providerColorKey(id model.ProviderID, row UsageRowState) string {
 	if model.IsCodexAccount(id) {
 		return string(id)
 	}
-	if id == model.ProviderGrok {
-		return "grok"
+	if model.IsGrokAccount(id) {
+		return string(id)
 	}
 	if antigravityRowIsGemini(row) {
 		return "antigravity-gemini"
@@ -1265,8 +1287,10 @@ func providerIconKind(lane LaneState, row UsageRowState) ProviderIconKind {
 			return ProviderIconGemini
 		}
 		return ProviderIconAGClaude
-	case model.ProviderGrok:
-		return ProviderIconGrok
+	default:
+		if model.IsGrokAccount(lane.Provider) {
+			return ProviderIconGrok
+		}
 	}
 	return ProviderIconClaude
 }
@@ -1789,9 +1813,10 @@ func connectionHelpKeys(id model.ProviderID) (string, string, string) {
 		return i18n.KeyHelpCodexTitle, i18n.KeyHelpCodex, i18n.KeyHelpCodexRetry
 	case model.ProviderAntigravity:
 		return i18n.KeyHelpAntigravityTitle, i18n.KeyHelpAntigravity, i18n.KeyHelpAntigravityRetry
-	case model.ProviderGrok:
-		return i18n.KeyHelpGrokTitle, i18n.KeyHelpGrok, i18n.KeyHelpGrokRetry
 	default:
+		if model.IsGrokAccount(id) {
+			return i18n.KeyHelpGrokTitle, i18n.KeyHelpGrok, i18n.KeyHelpGrokRetry
+		}
 		return i18n.KeyHelpClaudeTitle, i18n.KeyHelpClaude, i18n.KeyHelpClaudeRetry
 	}
 }

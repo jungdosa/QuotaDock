@@ -155,8 +155,11 @@ func TestClaudeAccountLabelsOnlyAppearWithTwoVisibleAccounts(t *testing.T) {
 	}
 	view.config.ShowClaudeAuth = true
 	lanes := view.visibleLanes()
-	if len(lanes) != 2 || lanes[0].Name != "Work" || lanes[1].Name != "Personal" {
-		t.Fatalf("dual account labels = %+v", lanes)
+	if len(lanes) != 2 || lanes[0].Name != "Claude CLI" || lanes[1].Name != "Claude Auth" {
+		t.Fatalf("dual account names = %+v", lanes)
+	}
+	if accountLabel(view.config, model.ProviderClaude) != "Work" || accountLabel(view.config, model.ProviderClaudeAuth) != "Personal" {
+		t.Fatal("typed ids were not kept beside the model names")
 	}
 }
 
@@ -307,23 +310,15 @@ func TestCompactClaudeAccountLabelChangeInvalidatesSignature(t *testing.T) {
 	view.SetState(dualClaudeTestState())
 	view.Show(CompactScreen)
 
-	before := view.compactCache
 	config = view.config
 	config.AccountLabels = map[string]string{"claude": "Office", "claude-auth": "Home"}
 	view.SetConfig(config)
-	if view.compactCache == before {
-		t.Fatal("compact cache was not rebuilt after Claude account labels changed")
-	}
-	if len(view.compactCache.accountHeaders) != 2 {
-		t.Fatalf("compact account headers after rename=%d, want 2", len(view.compactCache.accountHeaders))
-	}
-	if got := []string{view.compactCache.accountHeaders[0].label.Text, view.compactCache.accountHeaders[1].label.Text}; got[0] != "Office" || got[1] != "Home" {
-		t.Fatalf("compact account headers after rename=%v", got)
-	}
-
 	view.Show(NormalScreen)
-	if got := []string{view.normalCache.headers[0].name.Text, view.normalCache.headers[1].name.Text}; got[0] != "Office" || got[1] != "Home" {
-		t.Fatalf("normal account names after rename=%v, want compact names", got)
+	if got := []string{view.normalCache.headers[0].name.Text, view.normalCache.headers[1].name.Text}; got[0] != "Claude CLI" || got[1] != "Claude Auth" {
+		t.Fatalf("model names after a typed id = %v", got)
+	}
+	if got := []string{view.normalCache.headers[0].accountID.Text, view.normalCache.headers[1].accountID.Text}; got[0] != "Office" || got[1] != "Home" {
+		t.Fatalf("id boxes after rename=%v", got)
 	}
 }
 

@@ -197,11 +197,15 @@ func (c *cliClient) fetch(ctx context.Context) (json.RawMessage, error) {
 			// verified, so fail closed outside the narrow login exception.
 			// Broader sign-in text classifies the failure but cannot allow retry.
 			if loginFailure {
-				return nil, c.trip(errCLILoggedOut, "login_unverified", runErr)
+				// A sign-in failure is not proof of an agent turn. Retry on the
+				// normal interval so a later login can recover without a restart.
+				c.lastErr = errCLILoggedOut
+				return nil, c.lastErr
 			}
 			return nil, c.trip(errCLIUnavailable, "exit_nonzero", runErr)
 		case loginFailure:
-			return nil, c.trip(errCLILoggedOut, "login_unverified", runErr)
+			c.lastErr = errCLILoggedOut
+			return nil, c.lastErr
 		case errors.Is(runErr, process.ErrTimeout), errors.Is(runErr, context.DeadlineExceeded):
 			c.lastErr = context.DeadlineExceeded
 		default:
@@ -212,12 +216,14 @@ func (c *cliClient) fetch(ctx context.Context) (json.RawMessage, error) {
 	adapted, parseErr := parseCLIQuota(raw)
 	if parseErr != nil {
 		if loginFailure {
-			return nil, c.trip(errCLILoggedOut, "login_unverified", runErr)
+			c.lastErr = errCLILoggedOut
+			return nil, c.lastErr
 		}
 		return nil, c.trip(errCLIInvalidResponse, "parse", runErr)
 	}
 	if loginFailure {
-		return nil, c.trip(errCLILoggedOut, "login_unverified", runErr)
+		c.lastErr = errCLILoggedOut
+		return nil, c.lastErr
 	}
 	c.lastSuccess = append(json.RawMessage(nil), adapted...)
 	c.lastSuccessAt = c.now()

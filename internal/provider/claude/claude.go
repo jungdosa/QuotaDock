@@ -62,7 +62,11 @@ type Provider struct {
 	// fetcher of its own. The second account stays on the shared webProvider.
 	accounts map[model.ProviderID]*WebProvider
 	source   atomic.Uint32
-	now      func() time.Time
+	// accountLimit is how many Claude accounts stay in the refresh set. Zero
+	// means the limit has not been applied yet, so every attached account
+	// remains reachable. A later count drops the rest out of the refresh.
+	accountLimit atomic.Uint32
+	now          func() time.Time
 }
 
 func New(client Client, minimumVersion string) *Provider {
@@ -132,20 +136,48 @@ func (p *Provider) SetAccountWebAuth(id model.ProviderID, webAuth oauthUsageFetc
 	p.accounts[id] = account
 }
 
+// SetAccountCount is how many Claude accounts the refresh may touch. Accounts
+// past that count are left out of the next refresh, so removing one with the
+// minus button stops its session from being read again.
+func (p *Provider) SetAccountCount(count int) {
+	if count < 1 {
+		count = 1
+	}
+	if count > len(model.ClaudeAccountIDs()) {
+		count = len(model.ClaudeAccountIDs())
+	}
+	p.accountLimit.Store(uint32(count))
+}
+
+func (p *Provider) accountIncluded(id model.ProviderID) bool {
+	limit := p.accountLimit.Load()
+	if limit == 0 {
+		return true
+	}
+	index := model.ClaudeAccountIndex(id)
+	return index >= 1 && index <= int(limit)
+}
+
 // AdditionalProviders exposes every further Claude account as its own lane.
 // The second shares the fetch group with the root provider so a CLI-less
 // fallback and the explicit Auth lane never open duplicate WebView2 sessions
-// against the same profile; the third onward each bring their own.
+// against the same profile; the third onward each bring their own. An account
+// the user removed is not included, so the scheduler does not open it.
 func (p *Provider) AdditionalProviders() map[model.ProviderID]model.Provider {
 	if p.webProvider == nil && len(p.accounts) == 0 {
 		return nil
 	}
 	additional := make(map[model.ProviderID]model.Provider, 1+len(p.accounts))
-	if p.webProvider != nil {
+	if p.webProvider != nil && p.accountIncluded(model.ProviderClaudeAuth) {
 		additional[model.ProviderClaudeAuth] = p.webProvider
 	}
 	for id, account := range p.accounts {
-		additional[id] = account
+		if p.accountIncluded(id) {
+			additional[id] = account
+		}
+	}
+	if len(additional) == 0 {
+		return nil
 	}
 	return additional
 }

@@ -41,6 +41,43 @@ func (p flakyProvider) Refresh(context.Context) (model.UsageSnapshot, error) {
 func (p flakyProvider) Reconnect(ctx context.Context) (model.UsageSnapshot, error) {
 	return p.Refresh(ctx)
 }
+
+// deadlineProvider fails the same way a refresh does when its context ends
+// before the provider wraps the error.
+type deadlineProvider struct {
+	fail bool
+}
+
+func (p deadlineProvider) Inspect(context.Context) model.ConnectionState {
+	return model.ConnectionState{Status: model.StatusConnected}
+}
+func (p deadlineProvider) Refresh(context.Context) (model.UsageSnapshot, error) {
+	if p.fail {
+		return model.UsageSnapshot{}, context.DeadlineExceeded
+	}
+	return model.UsageSnapshot{
+		Provider: model.ProviderClaude,
+		Plan:     "MAX",
+		Limits:   []model.UsageLimit{{Label: "Session", UsedPercent: 42, WindowMinutes: 300, ResetsAt: time.Now().Add(time.Hour)}},
+	}, nil
+}
+func (p deadlineProvider) Reconnect(ctx context.Context) (model.UsageSnapshot, error) {
+	return p.Refresh(ctx)
+}
+func (p deadlineProvider) Close() error { return nil }
+
+func TestABareDeadlineKeepsTheLastReading(t *testing.T) {
+	upstream := &deadlineProvider{}
+	controller := NewController(provider.Coordinator{Providers: map[model.ProviderID]model.Provider{model.ProviderClaude: upstream}}, settings.Default())
+	if lane := controller.Refresh(context.Background()).Lanes[0]; lane.Status != model.StatusConnected || len(lane.Rows) != 1 {
+		t.Fatalf("the first refresh did not connect: %+v", lane)
+	}
+	upstream.fail = true
+	lane := controller.Refresh(context.Background()).Lanes[0]
+	if lane.Status != model.StatusConnected || len(lane.Rows) != 1 || lane.Rows[0].Percent != 42 {
+		t.Fatalf("a bare deadline dropped the reading: %+v", lane)
+	}
+}
 func (p flakyProvider) Close() error { return nil }
 
 func staleController(t *testing.T) (*Controller, *model.ErrorCode) {

@@ -7,6 +7,31 @@ plus checksums for its binaries.
 Versions follow [Semantic Versioning](https://semver.org/). The project reaches 1.0.0 once
 Windows feature verification is finished.
 
+## [0.7.93] — 2026-12-18
+
+### Added
+
+- Grok can sign in through the same in-app window as Claude, for up to five accounts.
+  The password stays with xAI. Cookies remain in that account's window profile and are
+  not copied into QuotaDock.
+- Antigravity and Grok show a plan chip when the source actually reports one. Antigravity
+  uses the IDE account tier, and only while the IDE is running. The first Grok account
+  uses the official CLI settings endpoint. An unrecognized tier stays hidden, and a Grok
+  Auth account does not inherit another account's plan.
+- When a provider has two or more accounts, the name typed in Settings appears beside the
+  provider name. The provider name itself stays Claude, Codex, Antigravity, or Grok.
+- A refresh in progress shows a loading line instead of the previous timestamp.
+- A new installation opens in compact mode. A display mode already saved in settings is kept.
+
+### Fixed
+
+- Removing a Claude account stops QuotaDock from refreshing that account.
+- A timed-out refresh that arrives as a bare cancellation keeps the last reading, within
+  the existing five-minute limit.
+- An Antigravity CLI sign-in failure is retried on the normal interval instead of turning
+  the CLI path off until restart.
+- Antigravity reset times reported as `MM/DD/YYYY HH:MM:SS` are read as UTC.
+
 ## [0.7.79] — 2026-10-30
 
 This release includes the local installation and diagnostics improvements from 0.7.78.

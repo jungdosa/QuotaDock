@@ -143,6 +143,8 @@ func run(args []string, diagnosticRuntime *diagnostics.Runtime) error {
 	// The shared browser profile serves the second Claude account and the
 	// first account's Auto fallback when the CLI path is unavailable.
 	var claudeWebAuth *claudeprovider.WebAuthFetcher
+	var grokWebAuth *grokprovider.WebAuth
+	grokProvider := grokprovider.New(nil, "")
 	// Explicit Auth for the first account and all accounts from the third
 	// onward use separate profiles, since each profile holds one sign-in.
 	accountWebAuth := make(map[model.ProviderID]*claudeprovider.WebAuthFetcher)
@@ -161,8 +163,19 @@ func run(args []string, diagnosticRuntime *diagnostics.Runtime) error {
 				claudeProvider.SetAccountWebAuth(id, fetcher)
 			}
 		}
+		grokWebAuth = grokprovider.NewWebAuth(filepath.Join(dataDir, grokprovider.ProfileFolder()))
+		grokProvider.SetWebAuth(grokWebAuth)
+		for _, id := range model.GrokAccountIDs() {
+			index := model.GrokAccountIndex(id)
+			if index < 2 {
+				continue
+			}
+			grokProvider.SetAccountWebAuth(id, grokprovider.NewWebAuth(filepath.Join(dataDir, fmt.Sprintf("%s-%d", grokprovider.ProfileFolder(), index))))
+		}
 	}
+	grokProvider.SetAccountCount(cfg.GrokAccounts)
 	claudeProvider.SetSourceMode(cfg.ConnectionMethods[string(model.ProviderClaude)])
+	grokProvider.SetSourceMode(cfg.ConnectionMethods[string(model.ProviderGrok)])
 	codexRoot := ""
 	if dataDir, dirErr := diagnostics.LocalDataDirectory(); dirErr == nil {
 		codexRoot = filepath.Join(dataDir, "codex-accounts")
@@ -175,7 +188,7 @@ func run(args []string, diagnosticRuntime *diagnostics.Runtime) error {
 		model.ProviderClaude:      claudeProvider,
 		model.ProviderCodex:       codexAccounts,
 		model.ProviderAntigravity: agprovider.New(agprovider.NewLocalClient()),
-		model.ProviderGrok:        grokprovider.New(nil, ""),
+		model.ProviderGrok:        grokProvider,
 	}}
 	controller := ui.NewController(coordinator, cfg)
 	native := platform.NewWindowController(w)
@@ -468,6 +481,8 @@ func run(args []string, diagnosticRuntime *diagnostics.Runtime) error {
 		cfg = next.Validated()
 		claudeSourceChanged := cfg.ConnectionMethods[string(model.ProviderClaude)] != previous.ConnectionMethods[string(model.ProviderClaude)]
 		claudeProvider.SetSourceMode(cfg.ConnectionMethods[string(model.ProviderClaude)])
+		grokSourceChanged := cfg.ConnectionMethods[string(model.ProviderGrok)] != previous.ConnectionMethods[string(model.ProviderGrok)]
+		grokProvider.SetSourceMode(cfg.ConnectionMethods[string(model.ProviderGrok)])
 		codexSourceChanged := false
 		for _, id := range model.CodexAccountIDs() {
 			if codexAccounts.SetSourceMode(id, cfg.ConnectionMethods[string(id)]) {
@@ -479,10 +494,16 @@ func run(args []string, diagnosticRuntime *diagnostics.Runtime) error {
 		if codexSourceChanged {
 			view.SetState(controller.State())
 		}
-		a.Settings().SetTheme(ui.NewBrandTheme(cfg.Theme))
-		_ = native.SetAlwaysOnTop(cfg.AlwaysOnTop)
-		alwaysOnTop.Store(cfg.AlwaysOnTop)
-		_ = native.SetTaskbarVisible(cfg.ShowInTaskbar)
+		if cfg.Theme != previous.Theme {
+			a.Settings().SetTheme(ui.NewBrandTheme(cfg.Theme))
+		}
+		if cfg.AlwaysOnTop != previous.AlwaysOnTop {
+			_ = native.SetAlwaysOnTop(cfg.AlwaysOnTop)
+			alwaysOnTop.Store(cfg.AlwaysOnTop)
+		}
+		if cfg.ShowInTaskbar != previous.ShowInTaskbar {
+			_ = native.SetTaskbarVisible(cfg.ShowInTaskbar)
+		}
 		if !demo && trayPromotionSupported && tray != nil {
 			if !cfg.PromoteTrayIcon {
 				stopTrayPromotionRetries()
@@ -509,11 +530,13 @@ func run(args []string, diagnosticRuntime *diagnostics.Runtime) error {
 		if tray != nil {
 			tray.Update(i18n.Language(cfg.Language), systemLanguage, cfg.DisplayMode)
 		}
-		scheduler.Stop()
-		if !demo {
-			scheduler.Start(ctx, time.Duration(cfg.RefreshSeconds)*time.Second, scheduledRefresh)
+		if cfg.RefreshSeconds != previous.RefreshSeconds {
+			scheduler.Stop()
+			if !demo {
+				scheduler.Start(ctx, time.Duration(cfg.RefreshSeconds)*time.Second, scheduledRefresh)
+			}
 		}
-		if (claudeSourceChanged || codexSourceChanged) && !demo {
+		if (claudeSourceChanged || codexSourceChanged || grokSourceChanged) && !demo {
 			refresh()
 		}
 	}
@@ -563,6 +586,23 @@ func run(args []string, diagnosticRuntime *diagnostics.Runtime) error {
 					}
 				}
 				refresh()
+			})
+			return
+		}
+
+		if model.IsGrokAccount(id) && !demo {
+			webAuth := grokProvider.WebAuthFor(id)
+			if webAuth == nil {
+				return
+			}
+			diagnostics.Go("web_signin", func() {
+				signInCtx, stop := context.WithTimeout(ctx, 5*time.Minute)
+				defer stop()
+				err := webAuth.SignIn(signInCtx)
+				slog.Info("web.signin", "provider", string(id), "ok", err == nil, "reason", signInOutcome(err))
+				if ctx.Err() == nil {
+					refresh()
+				}
 			})
 			return
 		}

@@ -72,6 +72,7 @@ const (
 	KeyUsageUsed                 = "settings.usage_used"
 	KeyUsageRemaining            = "settings.usage_remaining"
 	KeyLastRefresh               = "usage.last_refresh"
+	KeyLoading                   = "usage.loading"
 	KeyWarnings                  = "settings.warnings"
 	KeyWarningThreshold          = "settings.warning_threshold"
 	KeyDangerThreshold           = "settings.danger_threshold"
@@ -178,6 +179,7 @@ const (
 	KeyConnectionCodexAuthAlternative = "connection.codex_auth_alternative"
 	KeyConnectionCancelSignIn         = "connection.cancel_sign_in"
 	KeyConnectionAuthWebHint          = "connection.auth_web_hint"
+	KeyConnectionGrokAuthWebHint      = "connection.grok_auth_web_hint"
 	KeyConnectionPanelInstallTitle    = "connection.panel_install_title"
 	KeyConnectionInstallStep1         = "connection.install_step_1"
 	KeyConnectionInstallStep2         = "connection.install_step_2"
@@ -360,6 +362,7 @@ var RequiredKeys = []string{
 	KeyUsageUsed,
 	KeyUsageRemaining,
 	KeyLastRefresh,
+	KeyLoading,
 	KeyWarnings,
 	KeyWarningThreshold,
 	KeyDangerThreshold,
@@ -406,6 +409,7 @@ var RequiredKeys = []string{
 	KeyConnectionSignInAgain,
 	KeyConnectionAuthSignedIn,
 	KeyConnectionAuthWebHint,
+	KeyConnectionGrokAuthWebHint,
 	KeyConnectionCodexAuthHint,
 	KeyConnectionCodexAuthAlternative,
 	KeyConnectionCancelSignIn,

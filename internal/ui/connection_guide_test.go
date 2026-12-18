@@ -161,7 +161,9 @@ func TestFirstRunCardWaitsAndDismisses(t *testing.T) {
 	}
 	window := test.NewWindow(nil)
 	defer window.Close()
-	v := NewView(window.Canvas(), catalog, i18n.English, settings.Default(), Actions{FirstRun: true})
+	config := settings.Default()
+	config.DisplayMode = settings.ModeNormal
+	v := NewView(window.Canvas(), catalog, i18n.English, config, Actions{FirstRun: true})
 	window.SetContent(v.Root)
 	if len(v.normalIntro.Objects) != 0 {
 		t.Fatal("first-run card appeared before refresh")
@@ -204,7 +206,9 @@ func TestFirstRunCardFitsTwelveLocales(t *testing.T) {
 	}
 	window := test.NewWindow(nil)
 	defer window.Close()
-	v := NewView(window.Canvas(), catalog, i18n.English, settings.Default(), Actions{FirstRun: true})
+	config := settings.Default()
+	config.DisplayMode = settings.ModeNormal
+	v := NewView(window.Canvas(), catalog, i18n.English, config, Actions{FirstRun: true})
 	window.SetContent(v.Root)
 	state := sampleState()
 	state.Lanes[0].Status = model.StatusLoggedOut

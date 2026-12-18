@@ -65,8 +65,8 @@ func TestCodexAccountsControlsBoundedAndSeparateFromClaude(t *testing.T) {
 		t.Fatal("remove failed")
 	}
 	connectionRowForTest(t, v, model.ProviderCodex4).addButton.Tapped(nil)
-	if connectionRowForTest(t, v, model.ProviderCodex5).name.Text != "Spare" {
-		t.Fatal("re-add lost alias")
+	if connectionRowForTest(t, v, model.ProviderCodex5).name.Text != "Codex 5" || v.config.AccountLabels["codex-5"] != "Spare" {
+		t.Fatal("re-add lost the model name or the typed id")
 	}
 	if height := v.MinimumSize(SettingsScreen).Height; height > SettingsMaxHeight {
 		t.Fatalf("multi-account settings ask for %.0f, past the %.0f where they scroll", height, SettingsMaxHeight)
@@ -85,7 +85,7 @@ func TestCodexAccountsRenderWithTheirOwnLabelsColorsAndLimits(t *testing.T) {
 	v.SetConfig(cfg)
 	v.SetState(codexAccountsState())
 	lanes := v.visibleLanes()
-	if len(lanes) != 2 || lanes[0].Name != "Work" || lanes[1].Name != "Personal" {
+	if len(lanes) != 2 || lanes[0].Name != "Codex CLI" || lanes[1].Name != "Codex 2" || accountLabel(cfg, model.ProviderCodex) != "Work" || accountLabel(cfg, model.ProviderCodex2) != "Personal" {
 		t.Fatalf("lanes=%+v", lanes)
 	}
 	for _, lane := range lanes {
@@ -105,15 +105,15 @@ func TestCodexAccountsRenderWithTheirOwnLabelsColorsAndLimits(t *testing.T) {
 	}
 	cfg.AccountLabels["codex-2"] = "Home"
 	v.SetConfig(cfg)
-	if v.compactCache.accountHeaders[1].label.Text != "Home" {
-		t.Fatal("compact header cache retained old alias")
+	if v.compactCache.accountHeaders[1].label.Text != "Codex 2" {
+		t.Fatal("compact header replaced the model name")
 	}
-	if cells := v.nanoCellStates(); len(cells) != 2 || cells[1].key != "codex-2" || cells[1].name != "Home" || cells[1].kind != ProviderIconCodex {
+	if cells := v.nanoCellStates(); len(cells) != 2 || cells[1].key != "codex-2" || cells[1].name != "Codex 2" || cells[1].kind != ProviderIconCodex {
 		t.Fatalf("nano=%+v", cells)
 	}
 	tooltip := BuildTrayTooltip(v.state, v.config, i18n.English, time.Now())
-	if !strings.Contains(tooltip, "Work") || !strings.Contains(tooltip, "Home") {
-		t.Fatal("tooltip lost accounts")
+	if !strings.Contains(tooltip, "Codex CLI") || !strings.Contains(tooltip, "Codex 2") {
+		t.Fatal("tooltip lost the model names")
 	}
 	cfg.ShowCodexCredits = false
 	v.SetConfig(cfg)

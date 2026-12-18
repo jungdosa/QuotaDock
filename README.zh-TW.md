@@ -140,7 +140,7 @@ QuotaDock **使用官方工具已經建立的認證狀態**。它不要求你貼
   Codex 用量透過 stdio 與官方 Codex CLI 的 app-server 溝通，Antigravity 用量來自經驗證的
   `127.0.0.1` 語言伺服器（當 Antigravity CLI 無法使用時）。優先使用已登入 Antigravity CLI 的唯讀用量報告
   （`agy -p "/usage" --output-format json`，最多每五分鐘一次），此報告不會啟動代理回合，也不消耗配額；
-  CLI 未安裝或未登入時才讀取上述語言伺服器。若收到無法確認為唯讀的報告，本次工作階段內將不再使用 CLI 路徑。沒有輸入認證資訊的欄位，不擷取瀏覽器 Cookie，沒有瀏覽器自動化，
+  CLI 未安裝或未登入時才讀取上述語言伺服器。CLI 報告不含方案名稱，因此只有 IDE 語言伺服器正在執行時，方案標籤才使用其帳戶等級，否則保持隱藏。若收到無法確認為唯讀的報告，本次工作階段內將不再使用 CLI 路徑。Grok 用量來自 `grok.com`，方案標籤使用同一個本機 CLI 權杖，從官方 CLI 設定位址 `cli-chat-proxy.grok.com` 讀取；不在允許清單中的等級保持隱藏。沒有輸入認證資訊的欄位，不擷取瀏覽器 Cookie，沒有瀏覽器自動化，
   也沒有非官方網頁抓取。
 - **機密不會進入介面與記錄。** 權杖、Cookie 與認證檔案原文既不會繪製到介面，也不會寫入記錄。
   傳給介面的只有正規化後的用量比例、經允許清單驗證的方案標籤，以及重設時刻。
@@ -148,8 +148,8 @@ QuotaDock **使用官方工具已經建立的認證狀態**。它不要求你貼
   `%LOCALAPPDATA%\QuotaDock\quotadock.log`。異常結束時，同一資料夾還可能留下 `crash.log`。
   密鑰與電子郵件位址會在寫入前遮蔽，兩份記錄都不會傳送到任何地方。
 - **對外連線僅限一份簡短的允許清單。** 供應商請求只能連往 `api.anthropic.com`、
-  `platform.claude.com` 與 `grok.com`；內建登入視窗只能開啟 `claude.ai`、`anthropic.com`、
-  `grok.com` 與 `x.ai` 的頁面，其用量讀取只能連往 `claude.ai` 與 `grok.com`；QuotaDock 啟動的官方
+  `platform.claude.com`、`grok.com` 與 `cli-chat-proxy.grok.com`；內建登入視窗只能開啟 `claude.ai`、`anthropic.com`、
+  `grok.com`、`x.ai`、`x.com`、`twitter.com`、`google.com`、`apple.com` 與 `github.com` 的頁面，其用量讀取只能連往 `claude.ai` 與 `grok.com`；QuotaDock 啟動的官方
   Codex 與 Antigravity CLI 會連線至各自的服務；更新檢查只能連往 `api.github.com` 與 GitHub 的發行主機，且不夾帶任何
   認證資訊。其餘全部是回送連線。沒有遙測、沒有分析，也沒有當機回報。
 - **設定屬於你。** 設定存放在 `%APPDATA%\QuotaDock\settings.json`，解除安裝後仍會保留，也不會

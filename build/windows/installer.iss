@@ -34,7 +34,12 @@ SetupIconFile=..\..\assets\icon.ico
 UninstallDisplayIcon={app}\{#AppExeName}
 UninstallDisplayName={#AppName}
 AllowNoIcons=yes
-; unsigned 빌드 허용 (§13)
+; The same Inno-generated uninstaller is prepared, signed externally, and
+; reused on the second compile. This also signs Setup's temporary self-copies.
+#ifdef SigningEnabled
+SignedUninstaller=yes
+SignedUninstallerDir={#SignedUninstallerDirectory}
+#endif
 
 ; 앱이 시스템 언어를 자동 감지하므로 설치기도 묻지 않고 OS 언어를 따른다.
 ShowLanguageDialog=no

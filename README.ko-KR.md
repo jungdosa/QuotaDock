@@ -152,9 +152,12 @@ QuotaDock은 **공식 도구가 이미 맺어 둔 인증 상태를 사용합니�
   app-server와 stdio로 주고받습니다. Antigravity 사용량은 로그인된 Antigravity CLI의 읽기 전용
   사용량 보고(`agy -p "/usage" --output-format json`, 최대 5분에 한 번)를 먼저 쓰고, CLI가 없거나
   로그인돼 있지 않으면 IDE의 검증된 `127.0.0.1` 언어 서버에서 읽습니다. 이 보고는 에이전트 턴을
-  시작하지 않고 쿼터도 쓰지 않으며, 읽기 전용임을 확인할 수 없는 보고가 오면 그 세션 동안 CLI
-  경로를 다시 쓰지 않습니다. 자격 정보를 입력하는 칸도, 브라우저 쿠키 추출도, 브라우저 자동화도,
-  비공식 웹 스크래핑도 없습니다.
+  시작하지 않고 쿼터도 쓰지 않습니다. CLI 보고에는 요금제 이름이 없어서, 요금제 칩은 IDE가
+  실행 중일 때만 언어 서버의 계정 등급으로 채우고 그렇지 않으면 비워 둡니다. 읽기 전용임을
+  확인할 수 없는 보고가 오면 그 세션 동안 CLI 경로를 다시 쓰지 않습니다. Grok도 Claude와 같이 Auth를 고르면 앱 안 로그인 창이 열리고, 비밀번호는 xAI로 가며 쿠키를 복사하지 않은 채 그 세션에서 사용량을 읽습니다. Grok 사용량은
+  `grok.com`에서 읽고, 요금제 칩은 같은 로컬 CLI 토큰으로 공식 CLI 설정 주소
+  `cli-chat-proxy.grok.com`에서 읽습니다. 허용 목록에 없는 등급은 칩을 비웁니다. 자격 정보를
+  입력하는 칸도, 브라우저 쿠키 추출도, 브라우저 자동화도, 비공식 웹 스크래핑도 없습니다.
 - **비밀 값은 화면과 로그에 남지 않습니다.** 토큰·쿠키·자격 파일 원문은 UI에 그려지지도,
   로그에 기록되지도 않습니다. 화면에 전달되는 것은 정규화된 사용률, 허용 목록으로 검증된
   요금제 라벨, 초기화 시각뿐입니다.
@@ -162,8 +165,8 @@ QuotaDock은 **공식 도구가 이미 맺어 둔 인증 상태를 사용합니�
   `%LOCALAPPDATA%\QuotaDock\quotadock.log`에 기록합니다. 비정상 종료가 발생하면 같은 폴더에
   `crash.log`가 남을 수 있습니다. 비밀 값·이메일은 기록 전에 가려지며 어디로도 전송되지 않습니다.
 - **외부 통신은 짧은 허용 목록뿐입니다.** 공급자 요청은 `api.anthropic.com`,
-  `platform.claude.com`, `grok.com`에만 갈 수 있습니다. 내장 로그인 창은 `claude.ai`,
-  `anthropic.com`, `grok.com`, `x.ai` 페이지만 열 수 있고, 그 창의 사용량 조회는 `claude.ai`와
+  `platform.claude.com`, `grok.com`, `cli-chat-proxy.grok.com`에만 갈 수 있습니다. 내장 로그인 창은 `claude.ai`,
+  `anthropic.com`, `grok.com`, `x.ai`, `x.com`, `twitter.com`, `google.com`, `apple.com`, `github.com` 페이지만 열 수 있고, 그 창의 사용량 조회는 `claude.ai`와
   `grok.com`에만 갑니다. QuotaDock이 실행하는 공식 Codex·Antigravity CLI는 각자의 서비스에
   접속합니다. 업데이트 확인은 `api.github.com`과 GitHub 배포
   호스트에만 가며 인증 정보를 싣지 않습니다. 나머지는 전부 루프백입니다. 텔레메트리도,

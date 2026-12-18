@@ -3,6 +3,7 @@ package settings
 import "github.com/jungdosa/QuotaDock/internal/model"
 
 const MaxCodexAccounts = 5
+const MaxGrokAccounts = 5
 
 func lastFamilyAccount(order []string, family model.ProviderID) int {
 	at := -1

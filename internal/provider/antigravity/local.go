@@ -57,6 +57,11 @@ type LocalClient struct {
 	cli            *cliClient
 	usingCLI       bool
 	quotaFetchedAt time.Time
+	// cliTier is the IDE account tier stamped onto a CLI quota report. The CLI
+	// report itself has no plan name. An empty value is cached too, so a closed
+	// IDE is not scanned on every refresh.
+	cliTier   string
+	cliTierAt time.Time
 }
 
 func NewLocalClient() *LocalClient {
@@ -108,28 +113,31 @@ func statusTier(raw json.RawMessage) string {
 	var status struct {
 		UserStatus struct {
 			UserTier struct {
-				Name string `json:"name"`
-				ID   string `json:"id"`
+				PreferredName string `json:"preferredName"`
+				Name          string `json:"name"`
+				ID            string `json:"id"`
 			} `json:"userTier"`
 		} `json:"userStatus"`
 	}
 	if json.Unmarshal(raw, &status) != nil {
 		return ""
 	}
-	value := status.UserStatus.UserTier.Name
-	if value == "" {
-		value = status.UserStatus.UserTier.ID
+	for _, value := range []string{
+		status.UserStatus.UserTier.PreferredName,
+		status.UserStatus.UserTier.Name,
+		status.UserStatus.UserTier.ID,
+	} {
+		plan := model.NormalizePlan(model.ProviderAntigravity, canonicalTier(value))
+		if plan != model.PlanUnknown {
+			return string(plan)
+		}
 	}
-	plan := model.NormalizePlan(model.ProviderAntigravity, canonicalTier(value))
-	if plan == model.PlanUnknown {
-		return ""
-	}
-	return string(plan)
+	return ""
 }
 
 func (c *LocalClient) RetrieveUserQuotaSummary(ctx context.Context) (json.RawMessage, error) {
 	if raw, _, ok := c.fetchCLI(ctx); ok {
-		return raw, nil
+		return c.attachCLITier(ctx, raw), nil
 	}
 	// Rediscover on fallback so a stale endpoint cannot hide an IDE change.
 	candidates, err := c.discover()
@@ -284,11 +292,14 @@ func safeBucketID(window int) string {
 }
 
 func resetUnix(value string) int64 {
-	parsed, err := time.Parse(time.RFC3339, value)
-	if err != nil {
-		return 0
+	value = strings.TrimSpace(value)
+	for _, layout := range []string{time.RFC3339, "01/02/2006 15:04:05"} {
+		parsed, err := time.Parse(layout, value)
+		if err == nil {
+			return parsed.UTC().Unix()
+		}
 	}
-	return parsed.Unix()
+	return 0
 }
 
 func (c *LocalClient) Close() error {
@@ -298,8 +309,76 @@ func (c *LocalClient) Close() error {
 	c.mu.Lock()
 	c.current = nil
 	c.tier = ""
+	c.cliTier = ""
+	c.cliTierAt = time.Time{}
 	c.mu.Unlock()
 	return nil
+}
+
+// attachCLITier reads the account tier from the IDE language server and stamps
+// it onto a CLI quota report. The quota numbers stay the CLI report's. A
+// missing IDE, or a tier outside the allowlist, leaves the chip hidden.
+func (c *LocalClient) attachCLITier(ctx context.Context, raw json.RawMessage) json.RawMessage {
+	tier, ok := c.cachedCLITier()
+	if !ok {
+		tier = c.readLanguageServerTier(ctx)
+	}
+	if tier == "" {
+		return raw
+	}
+	stamped, err := stampQuotaTier(raw, tier)
+	if err != nil {
+		return raw
+	}
+	return stamped
+}
+
+func (c *LocalClient) cachedCLITier() (string, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.cliTierAt.IsZero() || time.Since(c.cliTierAt) >= cliInterval {
+		return "", false
+	}
+	return c.cliTier, true
+}
+
+func (c *LocalClient) readLanguageServerTier(ctx context.Context) string {
+	tier := ""
+	candidates, err := c.discover()
+	if err == nil {
+		for _, candidate := range candidates {
+			raw, requestErr := requestLocal(ctx, candidate, GetUserStatusEndpoint)
+			if requestErr != nil || !statusIsLoggedIn(raw) {
+				continue
+			}
+			tier = statusTier(raw)
+			break
+		}
+	}
+	c.mu.Lock()
+	c.cliTier = tier
+	c.cliTierAt = time.Now()
+	c.mu.Unlock()
+	return tier
+}
+
+func stampQuotaTier(raw json.RawMessage, tier string) (json.RawMessage, error) {
+	if tier == "" {
+		return raw, nil
+	}
+	var envelope quotaEnvelope
+	if err := json.Unmarshal(raw, &envelope); err != nil {
+		return nil, err
+	}
+	if envelope.UserStatus.UserTier.Name != "" || envelope.UserStatus.UserTier.ID != "" {
+		return raw, nil
+	}
+	envelope.UserStatus.UserTier.Name = tier
+	stamped, err := json.Marshal(envelope)
+	if err != nil {
+		return nil, err
+	}
+	return stamped, nil
 }
 
 // A completed, fresh CLI result takes priority. The CLI probe never consumes

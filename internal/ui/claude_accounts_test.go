@@ -98,12 +98,11 @@ func TestALaterAccountTakesItsLabel(t *testing.T) {
 	config.AccountLabels = map[string]string{"claude-4": "Lab"}
 	view.config = config.Validated()
 	got := strings.Join(claudeLaneNames(view.visibleLanes()), ",")
-	if !strings.HasSuffix(got, ",Lab") {
-		t.Fatalf("the fourth account did not take its label: %s", got)
+	if !strings.HasSuffix(got, ",Claude 4") {
+		t.Fatalf("the fourth account lost its model name: %s", got)
 	}
-	tooltip := BuildTrayTooltip(view.state, view.config, i18n.English, time.Now())
-	if !strings.Contains(tooltip, "Lab") {
-		t.Fatalf("the tray tooltip does not carry the label:\n%s", tooltip)
+	if accountLabel(view.config, model.ProviderClaude4) != "Lab" {
+		t.Fatalf("the typed id was not kept for the side box: %q", accountLabel(view.config, model.ProviderClaude4))
 	}
 }
 

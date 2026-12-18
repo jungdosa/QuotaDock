@@ -58,6 +58,28 @@ func TestSignedInDetectionIsConservative(t *testing.T) {
 	}
 }
 
+func TestDecodeResultMessageDecodesBase64Bodies(t *testing.T) {
+	kind, result, ok := decodeResultMessage(`{"kind":"body","encoding":"base64","status":200,"value":"YQ=="}`)
+	if !ok || kind != "body" || result.Body != "a" || result.Status != 200 {
+		t.Fatalf("decoded = %q %d %t", result.Body, result.Status, ok)
+	}
+	if _, _, ok := decodeResultMessage(`{"kind":"body","encoding":"base64","value":"!!!!"}`); ok {
+		t.Fatal("invalid base64 was accepted")
+	}
+}
+
+func TestPostScriptUsesCookiesAndNoAuthorizationHeader(t *testing.T) {
+	script := postScript("https://grok.com/grok_api_v2.GrokBuildBilling/GetGrokCreditsConfig", "application/grpc-web+proto", []byte{0, 0, 0, 0, 0})
+	for _, want := range []string{`method:"POST"`, `credentials:"include"`, "application/grpc-web+proto", "new Uint8Array([0,0,0,0,0])", `encoding:"base64"`} {
+		if !contains(script, want) {
+			t.Fatalf("post script missing %q", want)
+		}
+	}
+	if contains(script, "Authorization") || contains(script, "authorization") {
+		t.Fatal("post script would copy an authorization header")
+	}
+}
+
 func TestFetchScriptTargetsTheRequestedURL(t *testing.T) {
 	script := fetchScript("https://claude.ai/api/organizations")
 	for _, want := range []string{"https://claude.ai/api/organizations", "credentials", "postMessage", "status:r.status", `cf:r.headers.get("cf-mitigated")||""`, "value:t"} {

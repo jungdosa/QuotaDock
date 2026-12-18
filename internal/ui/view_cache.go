@@ -31,10 +31,11 @@ type normalBodyView struct {
 }
 
 type normalHeaderView struct {
-	icon    *canvas.Image
-	name    *canvas.Text
-	plan    *canvas.Text
-	credits *canvas.Text
+	icon      *canvas.Image
+	name      *canvas.Text
+	plan      *canvas.Text
+	credits   *canvas.Text
+	accountID *canvas.Text
 }
 
 type normalUsageView struct {
@@ -63,8 +64,9 @@ type compactBodyView struct {
 }
 
 type compactAccountHeaderView struct {
-	row   *fyne.Container
-	label *canvas.Text
+	row       *fyne.Container
+	label     *canvas.Text
+	accountID *canvas.Text
 }
 
 type compactUsageView struct {
@@ -306,7 +308,7 @@ func (v *View) normalBodySignature(lanes []LaneState, now time.Time) string {
 	var signature strings.Builder
 	for _, lane := range lanes {
 		hasPlan := lane.Plan != model.PlanUnknown && lane.Plan != ""
-		fmt.Fprintf(&signature, "lane:%q:plan=%t:credits=%t:rows=%d|", lane.Provider, hasPlan, v.laneCreditsVisible(lane), len(lane.Rows))
+		fmt.Fprintf(&signature, "lane:%q:plan=%t:credits=%t:id=%q:rows=%d|", lane.Provider, hasPlan, v.laneCreditsVisible(lane), accountLabel(v.config, lane.Provider), len(lane.Rows))
 		if len(lane.Rows) == 0 {
 			fmt.Fprintf(&signature, "connected=%t|", lane.Status == model.StatusConnected)
 		}
@@ -330,6 +332,13 @@ func (v *View) makeLaneHeader(lane LaneState) (fyne.CanvasObject, normalHeaderVi
 	objects := []fyne.CanvasObject{
 		container.NewCenter(icon),
 		container.New(layout.NewCustomPaddedLayout(0, 0, LaneHeaderIconGap, 0), name),
+	}
+	if typedID := accountLabel(v.config, lane.Provider); typedID != "" {
+		handles.accountID = textLabel(typedID, PlanChipTextSize, v.colors.Text, true, false)
+		box := canvas.NewRectangle(v.colors.CardBorder)
+		box.CornerRadius = 7
+		chip := container.NewStack(box, container.New(layout.NewCustomPaddedLayout(PlanChipPaddingY, PlanChipPaddingY, PlanChipPaddingX, PlanChipPaddingX), container.NewCenter(handles.accountID)))
+		objects = append(objects, container.New(layout.NewCustomPaddedLayout(0, 0, LaneHeaderChipGap, 0), chip))
 	}
 	if lane.Plan != model.PlanUnknown && lane.Plan != "" {
 		handles.plan = textLabel(string(lane.Plan), PlanChipTextSize, v.colors.PlanChipText, true, false)
@@ -422,6 +431,9 @@ func (v *View) updateNormalHeader(handles normalHeaderView, lane LaneState) {
 	}
 	if handles.credits != nil && lane.Credits != nil {
 		setCanvasText(handles.credits, v.creditsText(lane.Credits), v.colors.Secondary)
+	}
+	if handles.accountID != nil {
+		setCanvasText(handles.accountID, accountLabel(v.config, lane.Provider), v.colors.Text)
 	}
 }
 
@@ -712,7 +724,7 @@ func (v *View) rebuildCompactBody(lanes []LaneState, signature string) {
 		}
 		first := len(objects)
 		if compactAccountHeader(lanes, lane.Provider) {
-			header := v.makeCompactAccountHeader(lane.Name)
+			header := v.makeCompactAccountHeader(lane.Name, accountLabel(v.config, lane.Provider))
 			cache.accountHeaders = append(cache.accountHeaders, header)
 			objects = append(objects, header.row)
 		}
@@ -747,13 +759,29 @@ func isClaudeAccountProvider(id model.ProviderID) bool {
 	return model.IsClaudeAccount(id)
 }
 
-func (v *View) makeCompactAccountHeader(name string) compactAccountHeaderView {
+func (v *View) makeCompactAccountHeader(name, alias string) compactAccountHeaderView {
 	label := textLabel(name, CompactAccountNameTextSize, v.colors.Secondary, false, false)
+	header := compactAccountHeaderView{label: label}
+	content := fyne.CanvasObject(label)
+	if alias != "" {
+		// Keep the fixed compact window width even for a full-length CJK alias.
+		available := CompactWidth - CompactPaddingLeft - CompactPaddingRight - CompactIconWidth - CompactColumnGap - label.MinSize().Width - LaneHeaderChipGap
+		if fyne.MeasureText(alias, CompactAccountNameTextSize, fyne.TextStyle{}).Width > available {
+			runes := []rune(alias)
+			for len(runes) > 0 && fyne.MeasureText(string(runes)+"…", CompactAccountNameTextSize, fyne.TextStyle{}).Width > available {
+				runes = runes[:len(runes)-1]
+			}
+			alias = string(runes) + "…"
+		}
+		header.accountID = textLabel(alias, CompactAccountNameTextSize, v.colors.Text, false, false)
+		content = container.New(NewColumnLayout([]float32{label.MinSize().Width, 0}, LaneHeaderChipGap, 0), label, header.accountID)
+	}
 	row := container.New(
 		layout.NewCustomPaddedLayout(2, 1, CompactIconWidth+CompactColumnGap, 0),
-		label,
+		content,
 	)
-	return compactAccountHeaderView{row: row, label: label}
+	header.row = row
+	return header
 }
 
 func (v *View) makeCompactColumnHeader(labelWidth float32) (*fyne.Container, *canvas.Text, *canvas.Text) {
@@ -823,9 +851,9 @@ func (v *View) compactBodySignature(lanes []LaneState) string {
 	for _, lane := range lanes {
 		fmt.Fprintf(&signature, "lane:%q:rows=%d|", lane.Provider, len(lane.Rows))
 		if compactAccountHeader(lanes, lane.Provider) {
-			// visibleLanes assigns this name with claudeAccountDisplayName, the
-			// same source used by normal-mode lane headers.
-			fmt.Fprintf(&signature, "claude-account:%q:name=%q|", lane.Provider, lane.Name)
+			// Aliases are separate from model names and must invalidate cached
+			// headers when edited or cleared in Settings.
+			fmt.Fprintf(&signature, "account:%q:name=%q:alias=%q|", lane.Provider, lane.Name, accountLabel(v.config, lane.Provider))
 		}
 		for _, row := range lane.Rows {
 			fmt.Fprintf(&signature, "row:%q:%q:%d:icon=%q", row.Label, row.DisplayLabel, row.WindowMinutes, providerIconKind(lane, row))
@@ -1075,12 +1103,12 @@ func (v *View) nanoCellStates() []nanoCellState {
 			if v.config.ShowAGClaude {
 				cells = append(cells, nanoCellState{key: "antigravity", name: "AG Claude", kind: ProviderIconAGClaude, connected: lane.Status == model.StatusConnected, rows: selectNanoRows(filterNanoRows(lane.Rows, false), false)})
 			}
-		case model.ProviderGrok:
-			if !v.config.ShowGrok {
+		default:
+			if !model.IsGrokAccount(id) || !v.config.ShowGrok || model.GrokAccountIndex(id) > accountCount(v.config, id) {
 				continue
 			}
-			lane := lanes[model.ProviderGrok]
-			cells = append(cells, nanoCellState{key: "grok", name: "Grok", kind: ProviderIconGrok, connected: lane.Status == model.StatusConnected, rows: selectNanoRows(lane.Rows, true)})
+			lane := lanes[id]
+			cells = append(cells, nanoCellState{key: string(id), name: accountDisplayName(v.config, id), kind: ProviderIconGrok, connected: lane.Status == model.StatusConnected, rows: selectNanoRows(lane.Rows, true)})
 		}
 	}
 	return cells
@@ -1271,7 +1299,7 @@ func (v *View) buildConnectionRows() {
 			actions = append(actions, connectionButton(button, 24))
 		}
 		if model.AccountFamily(id) != "" && model.AccountIndex(id) == accountCount(v.config, id) {
-			if accountCount(v.config, id) < settings.MaxClaudeAccounts {
+			if accountCount(v.config, id) < maxAccountCount(id) {
 				addButton = v.bindTitleButton(NewOutlinedSmallButton("+", v.text(i18n.KeyConnectionAddAccount), func() {
 					cfg := v.config
 					adjustAccountCount(&cfg, id, 1)
@@ -1421,9 +1449,13 @@ func connectionMethodsFor(id model.ProviderID) []connectionMethod {
 		// the lane. The provider picks between them itself; see
 		// antigravityMethodState.
 		return []connectionMethod{connectionMethodCLI, connectionMethodIDE}
-	case model.ProviderGrok:
-		return []connectionMethod{connectionMethodCLI}
 	default:
+		if model.IsGrokAccount(id) {
+			if model.GrokAccountIndex(id) >= 2 {
+				return []connectionMethod{connectionMethodAuth}
+			}
+			return []connectionMethod{connectionMethodCLI, connectionMethodAuth}
+		}
 		return nil
 	}
 }
@@ -1520,6 +1552,9 @@ func (v *View) connectionAccountName(id model.ProviderID) string {
 	}
 	if model.IsClaudeAccount(id) {
 		return claudeAccountDisplayName(v.config, id, v.config.ShowClaude && claudeAccountCount(v.config) >= 2)
+	}
+	if model.IsGrokAccount(id) {
+		return accountDisplayName(v.config, id)
 	}
 	switch id {
 	case model.ProviderCodex, model.ProviderCodex2, model.ProviderCodex3, model.ProviderCodex4, model.ProviderCodex5:
@@ -1623,6 +1658,9 @@ func (v *View) connectionMethodState(lane LaneState, method connectionMethod) co
 	if lane.Provider == model.ProviderAntigravity {
 		return antigravityMethodState(lane, method)
 	}
+	if model.IsGrokAccount(lane.Provider) {
+		return v.grokMethodState(lane, method)
+	}
 	if v.accountMethodOccupiedByOther(lane.Provider, method) {
 		return connectionMethodOccupied
 	}
@@ -1673,6 +1711,26 @@ func (v *View) connectionMethodState(lane LaneState, method connectionMethod) co
 // claudeAuthState reflects the embedded sign-in: active while it is the source
 // actually serving the lane, available once the runtime can run it, and
 // planned only where the browser cannot run at all.
+func (v *View) grokMethodState(lane LaneState, method connectionMethod) connectionMethodState {
+	selected := v.selectedConnectionMethod(lane.Provider)
+	switch method {
+	case connectionMethodAuth:
+		state := v.claudeAuthState(lane)
+		if state == connectionMethodActive && selected != method {
+			return connectionMethodAvailable
+		}
+		return state
+	default:
+		if selected == method && lane.Status == model.StatusConnected && lane.Source != model.SourceWebSignIn {
+			return connectionMethodActive
+		}
+		if selected == method {
+			return connectionMethodMissing
+		}
+		return connectionMethodAvailable
+	}
+}
+
 func (v *View) claudeAuthState(lane LaneState) connectionMethodState {
 	if lane.Source == model.SourceWebSignIn && lane.Status == model.StatusConnected {
 		return connectionMethodActive
@@ -2003,6 +2061,23 @@ func (v *View) connectionPanel(lane LaneState, method connectionMethod) connecti
 			}, v.colors)
 			actions = append(actions, connectionButton(cancel, 80))
 		}
+	case model.IsGrokAccount(lane.Provider) && method == connectionMethodAuth:
+		if !v.Actions.WebAuthAvailable {
+			content = []fyne.CanvasObject{textLabel(v.text(i18n.KeyConnectionAuthPlanned), 9.5, v.colors.Secondary, false, false)}
+			break
+		}
+		content = []fyne.CanvasObject{helpParagraphs(v.text(i18n.KeyConnectionGrokAuthWebHint), theme.ColorNameDisabled, false, connectionPanelTextWidth)}
+		signInLabel := v.text(i18n.KeyConnectionSignIn)
+		if v.authSignedIn(lane) {
+			content = append([]fyne.CanvasObject{v.authSignedInNotice()}, content...)
+			signInLabel = v.text(i18n.KeyConnectionSignInAgain)
+		}
+		signIn := NewOutlinedSmallButton(signInLabel, signInLabel, func() {
+			if v.Actions.SignIn != nil {
+				v.Actions.SignIn(lane.Provider)
+			}
+		}, v.colors)
+		actions = append(actions, connectionButton(signIn, 80))
 	case model.AccountFamily(lane.Provider) == model.ProviderClaude && method == connectionMethodAuth:
 		if !v.Actions.WebAuthAvailable {
 			content = []fyne.CanvasObject{textLabel(v.text(i18n.KeyConnectionAuthPlanned), 9.5, v.colors.Secondary, false, false)}
@@ -2173,7 +2248,9 @@ func (v *View) accountAuthAlternative(id model.ProviderID, cliInstalled bool) (f
 			return nil, nil
 		}
 	default:
-		return nil, nil
+		if !model.IsGrokAccount(id) || !v.Actions.WebAuthAvailable {
+			return nil, nil
+		}
 	}
 	hintKey := i18n.KeyConnectionAuthAlternative
 	if model.AccountFamily(id) == model.ProviderCodex {
@@ -2210,7 +2287,7 @@ func connectionSignInCommand(id model.ProviderID) string {
 	if model.IsClaudeAccount(id) {
 		return "claude auth login"
 	}
-	if id == model.ProviderGrok {
+	if model.IsGrokAccount(id) {
 		return "grok login"
 	}
 	return "codex login"
@@ -2278,8 +2355,10 @@ func connectionInstallDetails(id model.ProviderID) (name, installCommand, signIn
 	switch id {
 	case model.ProviderClaude, model.ProviderClaudeAuth, model.ProviderClaude3, model.ProviderClaude4, model.ProviderClaude5:
 		return "Claude CLI", claudeInstallCommand, "claude auth login", "claude --version", claudeSearchPaths
-	case model.ProviderGrok:
-		return "Grok CLI", grokInstallCommand, "grok login", "grok --version", grokSearchPaths
+	default:
+		if model.IsGrokAccount(id) {
+			return "Grok CLI", grokInstallCommand, "grok login", "grok --version", grokSearchPaths
+		}
 	}
 	return "Codex CLI", codexInstallCommand, "codex login", "codex --version", codexSearchPaths
 }
@@ -2288,8 +2367,10 @@ func connectionInstallURL(id model.ProviderID) string {
 	switch id {
 	case model.ProviderClaude, model.ProviderClaudeAuth, model.ProviderClaude3, model.ProviderClaude4, model.ProviderClaude5:
 		return claudeInstallURL
-	case model.ProviderGrok:
-		return grokInstallURL
+	default:
+		if model.IsGrokAccount(id) {
+			return grokInstallURL
+		}
 	}
 	return codexInstallURL
 }

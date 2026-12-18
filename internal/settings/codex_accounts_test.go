@@ -16,7 +16,7 @@ func TestCodexAccountsMigrateWithoutChangingExistingPreferences(t *testing.T) {
 	if cfg.CodexAccounts != 1 || cfg.ShowCodex || cfg.ClaudeAccounts != 3 || cfg.ProviderColors["codex"] != "teal" || cfg.AccountLabels["claude"] != "Work" {
 		t.Fatalf("migration changed preferences: %+v", cfg)
 	}
-	if cfg.SchemaVersion != 8 || !slices.Equal(cfg.LaneOrder[:6], []string{"grok", "codex", "codex-2", "codex-3", "codex-4", "codex-5"}) {
+	if cfg.SchemaVersion != 8 || !slices.Equal(cfg.LaneOrder[:6], []string{"grok", "grok-2", "grok-3", "grok-4", "grok-5", "codex"}) {
 		t.Fatalf("migration order=%v", cfg.LaneOrder)
 	}
 }

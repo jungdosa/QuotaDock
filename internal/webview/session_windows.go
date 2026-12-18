@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"os"
 	"runtime"
 	"strings"
@@ -321,6 +322,14 @@ func (s *Session) cancel() {
 	}
 }
 
+func navigationHost(raw string) string {
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	return strings.ToLower(parsed.Hostname())
+}
+
 func (s *Session) navigate(url string) {
 	if s.chromium != nil {
 		s.chromium.Navigate(url)
@@ -347,15 +356,19 @@ func (s *Session) SignIn(ctx context.Context, startURL string, ready func(url st
 				done <- fmt.Errorf("sign-in window failed: %v", recovered)
 			}
 		}()
-		err := s.open(windowOptions{title: "QuotaDock — Sign in", width: 520, height: 680, visible: true, startURL: startURL}, func(message string) bool {
+		err := s.open(windowOptions{title: "QuotaDock — Sign in", width: 800, height: 1000, visible: true, startURL: startURL}, func(message string) bool {
 			url, ok := decodeURLMessage(message)
 			if !ok {
 				return false
 			}
 			mu.Lock()
 			defer mu.Unlock()
+			if host := navigationHost(url); host != "" {
+				slog.Info("web.signin.nav", "host", host)
+			}
 			if !IsAllowedNavigation(url) {
 				blocked = true
+				slog.Warn("web.signin.blocked", "host", navigationHost(url))
 				return true
 			}
 			if ready != nil && ready(url) {
@@ -401,7 +414,32 @@ func (s *Session) SignIn(ctx context.Context, startURL string, ready func(url st
 // usual 400, followed by a navigation that never reported and burned the whole
 // refresh budget. Roughly a third of readings died that way.
 func (s *Session) Fetch(ctx context.Context, next func(index int, previous string) (string, bool)) ([]FetchResult, error) {
-	if next == nil {
+	return s.roundTrip(ctx, next, fetchScript)
+}
+
+// Post sends one body through the signed-in page. The cookies stay in the
+// browser profile; this method never reads them.
+func (s *Session) Post(ctx context.Context, requestURL, contentType string, body []byte) (FetchResult, error) {
+	if len(body) > 4096 {
+		return FetchResult{}, errors.New("request body is too large")
+	}
+	results, err := s.roundTrip(ctx, func(index int, _ string) (string, bool) {
+		if index == 0 {
+			return requestURL, true
+		}
+		return "", false
+	}, func(string) string { return postScript(requestURL, contentType, body) })
+	if err != nil {
+		return FetchResult{}, err
+	}
+	if len(results) == 0 {
+		return FetchResult{}, errors.New("the request returned nothing")
+	}
+	return results[0], nil
+}
+
+func (s *Session) roundTrip(ctx context.Context, next func(index int, previous string) (string, bool), script func(string) string) ([]FetchResult, error) {
+	if next == nil || script == nil {
 		return nil, errors.New("no request was described")
 	}
 	first, ok := next(0, "")
@@ -438,7 +476,7 @@ func (s *Session) Fetch(ctx context.Context, next func(index int, previous strin
 					mu.Lock()
 					navMillis = time.Since(started).Milliseconds()
 					mu.Unlock()
-					s.chromium.Eval(fetchScript(pending))
+					s.chromium.Eval(script(pending))
 				}
 				return false
 			}
@@ -474,7 +512,7 @@ func (s *Session) Fetch(ctx context.Context, next func(index int, previous strin
 			if s.chromium == nil {
 				return true
 			}
-			s.chromium.Eval(fetchScript(address))
+			s.chromium.Eval(script(address))
 			return false
 		})
 		done <- err

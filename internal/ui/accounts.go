@@ -9,6 +9,17 @@ import (
 	"github.com/jungdosa/QuotaDock/internal/settings"
 )
 
+func maxAccountCount(id model.ProviderID) int {
+	switch {
+	case model.IsCodexAccount(id):
+		return settings.MaxCodexAccounts
+	case model.IsGrokAccount(id):
+		return settings.MaxGrokAccounts
+	default:
+		return settings.MaxClaudeAccounts
+	}
+}
+
 func accountCount(cfg settings.Config, id model.ProviderID) int {
 	if model.IsCodexAccount(id) {
 		return max(1, min(settings.MaxCodexAccounts, cfg.CodexAccounts))
@@ -16,12 +27,17 @@ func accountCount(cfg settings.Config, id model.ProviderID) int {
 	if model.IsClaudeAccount(id) {
 		return claudeAccountCount(cfg)
 	}
+	if model.IsGrokAccount(id) {
+		return max(1, min(settings.MaxGrokAccounts, cfg.GrokAccounts))
+	}
 	return 1
 }
 func adjustAccountCount(cfg *settings.Config, id model.ProviderID, delta int) {
 	before := accountCount(*cfg, id)
 	if model.IsCodexAccount(id) {
 		cfg.CodexAccounts = before + delta
+	} else if model.IsGrokAccount(id) {
+		cfg.GrokAccounts = before + delta
 	} else {
 		cfg.ClaudeAccounts = before + delta
 		cfg.ShowClaudeAuth = cfg.ClaudeAccounts >= 2
@@ -40,6 +56,8 @@ func placeAddedAccount(cfg *settings.Config, id model.ProviderID, shown int) {
 	family := model.ClaudeAccountIDs()
 	if model.IsCodexAccount(id) {
 		family = model.CodexAccountIDs()
+	} else if model.IsGrokAccount(id) {
+		family = model.GrokAccountIDs()
 	}
 	if shown < 1 || shown >= len(family) {
 		return
@@ -60,20 +78,33 @@ func placeAddedAccount(cfg *settings.Config, id model.ProviderID, shown int) {
 	cfg.LaneOrder = order
 }
 func accountLabelsVisible(cfg settings.Config, id model.ProviderID) bool {
-	return accountCount(cfg, id) >= 2 && ((model.IsClaudeAccount(id) && cfg.ShowClaude) || (model.IsCodexAccount(id) && cfg.ShowCodex))
+	return accountCount(cfg, id) >= 2 && ((model.IsClaudeAccount(id) && cfg.ShowClaude) || (model.IsCodexAccount(id) && cfg.ShowCodex) || (model.IsGrokAccount(id) && cfg.ShowGrok))
 }
+
+// accountLabel is the name typed in Settings. It is shown beside the
+// provider name, and only once more than one account of that provider is open.
+func accountLabel(cfg settings.Config, id model.ProviderID) string {
+	if !accountLabelsVisible(cfg, id) {
+		return ""
+	}
+	return cfg.AccountLabels[string(id)]
+}
+
 func accountDisplayName(cfg settings.Config, id model.ProviderID) string {
 	if model.IsClaudeAccount(id) {
 		return claudeAccountDisplayName(cfg, id, accountLabelsVisible(cfg, id))
+	}
+	if model.IsGrokAccount(id) {
+		if accountCount(cfg, id) == 1 || id == model.ProviderGrok {
+			return "Grok"
+		}
+		return fmt.Sprintf("Grok %d", model.GrokAccountIndex(id))
 	}
 	if !model.IsCodexAccount(id) {
 		return string(id)
 	}
 	if accountCount(cfg, id) == 1 {
 		return "Codex"
-	}
-	if label := cfg.AccountLabels[string(id)]; label != "" {
-		return label
 	}
 	if id == model.ProviderCodex {
 		return "Codex CLI"

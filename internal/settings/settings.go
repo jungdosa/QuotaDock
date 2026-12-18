@@ -102,11 +102,14 @@ type Config struct {
 	// from before this key has zero here and is read from ShowClaudeAuth, and
 	// ShowClaudeAuth is written back as "at least two" so a build that only
 	// knows two accounts still sees the second one.
-	ClaudeAccounts int  `json:"claudeAccounts,omitempty"`
-	CodexAccounts  int  `json:"codexAccounts,omitempty"`
-	ShowCodex      bool `json:"showCodex"`
-	ShowAGGemini   bool `json:"showAGGemini"`
-	ShowAGClaude   bool `json:"showAGClaude"`
+	ClaudeAccounts int `json:"claudeAccounts,omitempty"`
+	CodexAccounts  int `json:"codexAccounts,omitempty"`
+	// GrokAccounts is how many Grok accounts are shown, one to five. The first
+	// can use the CLI or Auth. Each further account is its own Auth sign-in.
+	GrokAccounts int  `json:"grokAccounts,omitempty"`
+	ShowCodex    bool `json:"showCodex"`
+	ShowAGGemini bool `json:"showAGGemini"`
+	ShowAGClaude bool `json:"showAGClaude"`
 	// ShowGrok defaults to off: the lane would only report "sign in" noise
 	// for users without the Grok CLI, and existing screens stay unchanged.
 	ShowGrok bool `json:"showGrok"`
@@ -148,13 +151,13 @@ type Config struct {
 // (An earlier draft banned warm provider hues; that reservation was withdrawn
 // when defaults were matched to the logos.)
 func Default() Config {
-	return Config{SchemaVersion: CurrentSchemaVersion, Language: LanguageSystem, DateTimeFormat: Format12HourDate, Theme: ThemeLight, UsageMode: UsageUsed, RefreshSeconds: 300, WarningsEnabled: true, WarningPercent: 80, DangerPercent: 90, WarningColor: "amber", DangerColor: "red", ProviderColors: map[string]string{"claude": "orange", "claude-auth": "slate", "claude-3": "teal", "claude-4": "indigo", "claude-5": "purple", "codex": "gray", "codex-2": "teal", "codex-3": "indigo", "codex-4": "purple", "codex-5": "sky", "antigravity": "slate", "antigravity-gemini": "violet", "grok": "sky"}, LaneOrder: DefaultLaneOrder(), ShowClaude: true, ShowClaudeAuth: false, ClaudeAccounts: 1, CodexAccounts: 1, ShowCodex: true, ShowAGGemini: true, ShowAGClaude: true, ShowGrok: false, ShowClaudeCredits: true, ShowCodexCredits: true, ShowInTaskbar: true, PromoteTrayIcon: true, DisplayMode: ModeNormal}
+	return Config{SchemaVersion: CurrentSchemaVersion, Language: LanguageSystem, DateTimeFormat: Format12HourDate, Theme: ThemeLight, UsageMode: UsageUsed, RefreshSeconds: 300, WarningsEnabled: true, WarningPercent: 80, DangerPercent: 90, WarningColor: "amber", DangerColor: "red", ProviderColors: map[string]string{"claude": "orange", "claude-auth": "slate", "claude-3": "teal", "claude-4": "indigo", "claude-5": "purple", "codex": "gray", "codex-2": "teal", "codex-3": "indigo", "codex-4": "purple", "codex-5": "sky", "antigravity": "slate", "antigravity-gemini": "violet", "grok": "sky", "grok-2": "teal", "grok-3": "indigo", "grok-4": "purple", "grok-5": "slate"}, LaneOrder: DefaultLaneOrder(), ShowClaude: true, ShowClaudeAuth: false, ClaudeAccounts: 1, CodexAccounts: 1, ShowCodex: true, ShowAGGemini: true, ShowAGClaude: true, ShowGrok: false, GrokAccounts: 1, ShowClaudeCredits: true, ShowCodexCredits: true, ShowInTaskbar: true, PromoteTrayIcon: true, DisplayMode: ModeCompact}
 }
 
 const MaxAccountLabelRunes = 20
 
 var accountLabelProviderIDs = map[string]struct{}{
-	"claude": {}, "claude-auth": {}, "claude-3": {}, "claude-4": {}, "claude-5": {}, "codex": {}, "codex-2": {}, "codex-3": {}, "codex-4": {}, "codex-5": {},
+	"claude": {}, "claude-auth": {}, "claude-3": {}, "claude-4": {}, "claude-5": {}, "codex": {}, "codex-2": {}, "codex-3": {}, "codex-4": {}, "codex-5": {}, "grok": {}, "grok-2": {}, "grok-3": {}, "grok-4": {}, "grok-5": {},
 }
 
 // NormalizeAccountLabel keeps user aliases short and single-line. It never
@@ -212,7 +215,7 @@ var connectionMethodIDs = map[string]struct{}{
 }
 
 var connectionProviderIDs = map[string]struct{}{
-	"claude": {}, "claude-auth": {}, "claude-3": {}, "claude-4": {}, "claude-5": {}, "codex": {}, "codex-2": {}, "codex-3": {}, "codex-4": {}, "codex-5": {}, "antigravity": {}, "grok": {},
+	"claude": {}, "claude-auth": {}, "claude-3": {}, "claude-4": {}, "claude-5": {}, "codex": {}, "codex-2": {}, "codex-3": {}, "codex-4": {}, "codex-5": {}, "antigravity": {}, "grok": {}, "grok-2": {}, "grok-3": {}, "grok-4": {}, "grok-5": {},
 }
 
 // IsConnectionMethodID reports whether a stored method identifier is one this
@@ -244,7 +247,7 @@ func ClaudeAccountIDs() []string {
 // its Gemini and Claude readings are one provider group that moves together,
 // even though the nano screen draws them as two cells.
 func DefaultLaneOrder() []string {
-	return []string{"claude", "claude-auth", "claude-3", "claude-4", "claude-5", "codex", "codex-2", "codex-3", "codex-4", "codex-5", "antigravity", "grok"}
+	return []string{"claude", "claude-auth", "claude-3", "claude-4", "claude-5", "codex", "codex-2", "codex-3", "codex-4", "codex-5", "antigravity", "grok", "grok-2", "grok-3", "grok-4", "grok-5"}
 }
 
 var laneOrderIDs = func() map[string]struct{} {
@@ -396,6 +399,7 @@ func (c Config) Validated() Config {
 	c.ClaudeAccounts = min(MaxClaudeAccounts, c.ClaudeAccounts)
 	c.ShowClaudeAuth = c.ClaudeAccounts >= 2
 	c.CodexAccounts = max(1, min(MaxCodexAccounts, c.CodexAccounts))
+	c.GrokAccounts = max(1, min(MaxGrokAccounts, c.GrokAccounts))
 	c.LaneOrder = NormalizeLaneOrder(c.LaneOrder)
 	// Drop entries this build cannot honor instead of rejecting the file: a
 	// method removed in a later version, or a provider that no longer exists,

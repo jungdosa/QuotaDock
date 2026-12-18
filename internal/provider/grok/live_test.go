@@ -31,8 +31,8 @@ func TestLiveGrokBilling(t *testing.T) {
 		t.Fatal("live response produced no lane: the window failed range validation")
 	}
 	limit := snapshot.Limits[0]
-	t.Logf("window=%d분  라벨=%q  리셋=%s (지금부터 %s 뒤)",
-		limit.WindowMinutes, limit.Label,
+	t.Logf("plan=%q  window=%d분  라벨=%q  리셋=%s (지금부터 %s 뒤)",
+		snapshot.Plan, limit.WindowMinutes, limit.Label,
 		limit.ResetsAt.Local().Format("2006-01-02 15:04:05"),
 		time.Until(limit.ResetsAt).Round(time.Minute))
 

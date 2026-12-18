@@ -114,6 +114,7 @@ func newTestViewWithActions(t *testing.T, actions Actions) (*View, fyne.Window) 
 	w.SetPadded(false)
 	config := settings.Default()
 	config.Theme = settings.ThemeDark
+	config.DisplayMode = settings.ModeNormal
 	v := NewView(w.Canvas(), catalog, i18n.English, config, actions)
 	w.SetContent(v.Root)
 	v.SetState(sampleState())
@@ -1604,6 +1605,9 @@ func TestRefreshFeedbackAndLastRefreshLabel(t *testing.T) {
 	v, w := newTestView(t)
 	defer w.Close()
 	v.SetRefreshing(true)
+	if v.lastRefreshText == nil || v.lastRefreshText.Text != "Loading…" {
+		t.Fatalf("loading label=%v", v.lastRefreshText)
+	}
 	if len(v.refreshButtons) != 3 {
 		t.Fatalf("refresh buttons=%d, want normal + compact + nano", len(v.refreshButtons))
 	}

@@ -140,15 +140,15 @@ QuotaDock **使用官方工具已经建立的认证状态**。它不要求你粘
   通过 stdio 与官方 Codex CLI 的 app-server 通信，Antigravity 用量来自经校验的 `127.0.0.1`
   语言服务器（当 Antigravity CLI 不可用时）。优先使用已登录 Antigravity CLI 的只读用量报告
   （`agy -p "/usage" --output-format json`，最多每五分钟一次），该报告不会启动代理回合，也不消耗配额；
-  CLI 未安装或未登录时才读取上述语言服务器。若收到无法确认为只读的报告，本次会话内将不再使用 CLI 路径。没有输入凭据的输入框，不提取浏览器 Cookie，没有浏览器自动化，也没有非官方网页抓取。
+  CLI 未安装或未登录时才读取上述语言服务器。CLI 报告不含套餐名称，因此只有 IDE 语言服务器在运行时，套餐标签才使用其账户等级，否则保持隐藏。若收到无法确认为只读的报告，本次会话内将不再使用 CLI 路径。Grok 用量来自 `grok.com`，套餐标签使用同一本地 CLI 令牌，从官方 CLI 设置地址 `cli-chat-proxy.grok.com` 读取；不在允许名单中的等级保持隐藏。没有输入凭据的输入框，不提取浏览器 Cookie，没有浏览器自动化，也没有非官方网页抓取。
 - **机密不会进入界面和日志。** 令牌、Cookie 和凭据文件原文既不会渲染到 UI，也不会写入日志。
   传给界面的只有归一化的用量比例、经白名单校验的套餐标签和重置时刻。
 - **诊断记录仅保留在本机。** 正常使用时会把小型、限长的 JSON 诊断日志写入
   `%LOCALAPPDATA%\QuotaDock\quotadock.log`。异常退出时，同一目录还可能留下 `crash.log`。
   密钥和邮箱地址会在写入前脱敏，两份日志都不会发送到任何地方。
 - **对外通信仅限一份短白名单。** 服务商请求只能到达 `api.anthropic.com`、
-  `platform.claude.com` 与 `grok.com`；内置登录窗口只能打开 `claude.ai`、`anthropic.com`、
-  `grok.com` 与 `x.ai` 的页面，其用量读取只能到达 `claude.ai` 与 `grok.com`；QuotaDock 启动的官方
+  `platform.claude.com`、`grok.com` 与 `cli-chat-proxy.grok.com`；内置登录窗口只能打开 `claude.ai`、`anthropic.com`、
+  `grok.com`、`x.ai`、`x.com`、`twitter.com`、`google.com`、`apple.com` 与 `github.com` 的页面，其用量读取只能到达 `claude.ai` 与 `grok.com`；QuotaDock 启动的官方
   Codex 与 Antigravity CLI 会连接各自的服务；更新检查只能到达 `api.github.com` 与 GitHub 的发布主机，且不携带任何
   凭据。其余全部是回环连接。没有遥测、没有分析、没有崩溃上报。
 - **配置归你所有。** 配置保存在 `%APPDATA%\QuotaDock\settings.json`，卸载后仍会保留，且不会

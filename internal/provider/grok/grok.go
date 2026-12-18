@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/jungdosa/QuotaDock/internal/model"
@@ -34,6 +35,14 @@ type Provider struct {
 	state          *model.StateMachine
 	group          process.Group[model.UsageSnapshot]
 	now            func() time.Time
+	planMu         sync.Mutex
+	plan           model.Plan
+	planAt         time.Time
+	sourceMu       sync.Mutex
+	sourceMode     string
+	web            *WebAuth
+	accounts       map[model.ProviderID]*authAccount
+	accountCount   int
 }
 
 func New(client HTTPClient, credentialPath string) *Provider {
@@ -55,10 +64,45 @@ func New(client HTTPClient, credentialPath string) *Provider {
 		allowURL:       security.IsAllowedProviderRequestURL,
 		state:          model.NewStateMachine(),
 		now:            time.Now,
+		plan:           model.PlanUnknown,
 	}
 }
 
-func (p *Provider) Inspect(context.Context) model.ConnectionState {
+// SetWebAuth attaches the embedded sign-in. Nil leaves Auth unable to connect.
+func (p *Provider) SetWebAuth(web *WebAuth) {
+	p.sourceMu.Lock()
+	p.web = web
+	p.sourceMu.Unlock()
+}
+
+// SetSourceMode selects CLI or Auth. Anything other than "auth" stays on the
+// CLI credential, which is what every existing installation uses.
+func (p *Provider) SetSourceMode(value string) {
+	p.sourceMu.Lock()
+	defer p.sourceMu.Unlock()
+	if value == "auth" {
+		p.sourceMode = "auth"
+		return
+	}
+	p.sourceMode = "cli"
+}
+
+func (p *Provider) authSelected() bool {
+	p.sourceMu.Lock()
+	defer p.sourceMu.Unlock()
+	return p.sourceMode == "auth"
+}
+
+func (p *Provider) webAuth() *WebAuth {
+	p.sourceMu.Lock()
+	defer p.sourceMu.Unlock()
+	return p.web
+}
+
+func (p *Provider) Inspect(ctx context.Context) model.ConnectionState {
+	if p.authSelected() {
+		return p.inspectAuth()
+	}
 	_, err := LoadCredential(p.credentialPath)
 	switch {
 	case errors.Is(err, shared.ErrNotLoggedIn):
@@ -83,8 +127,30 @@ func (p *Provider) set(status model.ConnectionStatus, code model.ErrorCode, key 
 	return state
 }
 
+func (p *Provider) inspectAuth() model.ConnectionState {
+	web := p.webAuth()
+	if web != nil && web.Available() {
+		return p.setAuth(model.StatusConnected, model.ErrNone, "")
+	}
+	return p.setAuth(model.StatusLoggedOut, model.ErrNotLoggedIn, "error.not_logged_in")
+}
+
+func (p *Provider) setAuth(status model.ConnectionStatus, code model.ErrorCode, key string) model.ConnectionState {
+	state := model.ConnectionState{
+		Status:   status,
+		Error:    code,
+		ErrorKey: key,
+		Source:   model.SourceWebSignIn,
+	}
+	p.state.Set(state)
+	return state
+}
+
 func (p *Provider) Refresh(ctx context.Context) (model.UsageSnapshot, error) {
 	return p.group.Do(ctx, func() (model.UsageSnapshot, error) {
+		if p.authSelected() {
+			return p.fetchAuth(ctx)
+		}
 		credential, err := LoadCredential(p.credentialPath)
 		if err != nil {
 			return model.UsageSnapshot{}, credentialSafeError(err)
@@ -142,30 +208,40 @@ func (p *Provider) fetch(ctx context.Context, credential Credential) (model.Usag
 	if len(body) > maxResponseBytes {
 		return model.UsageSnapshot{}, model.SafeError{Code: model.ErrInvalidResponse, Key: "error.invalid_response"}
 	}
-	frames, err := decodeGRPCWebFrames(body)
-	if errors.Is(err, errGRPCWebEmptyBody) {
+	snapshot, err := snapshotFromBillingBody(body, p.now())
+	if err != nil {
+		return model.UsageSnapshot{}, err
+	}
+	snapshot.Plan = p.planLabel(ctx, credential)
+	return snapshot, nil
+}
+
+func (p *Provider) fetchAuth(ctx context.Context) (model.UsageSnapshot, error) {
+	web := p.webAuth()
+	if web == nil {
 		return model.UsageSnapshot{}, model.SafeError{Code: model.ErrNotLoggedIn, Key: "error.not_logged_in"}
 	}
+	result, err := web.Fetch(ctx)
 	if err != nil {
-		return model.UsageSnapshot{}, model.SafeError{Code: model.ErrInvalidResponse, Key: "error.invalid_response"}
-	}
-	dataFrames := 0
-	for _, frame := range frames {
-		if !frame.Trailer {
-			dataFrames++
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return model.UsageSnapshot{}, model.SafeError{Code: model.ErrTimeout, Key: "error.timeout"}
 		}
+		return model.UsageSnapshot{}, model.SafeError{Code: model.ErrUnavailable, Key: "error.unavailable"}
 	}
-	for _, frame := range frames {
-		if frame.Trailer {
-			continue
-		}
-		snapshot, normalizeErr := normalizeBilling(frame.Payload, p.now(), dataFrames)
-		if normalizeErr != nil {
-			return model.UsageSnapshot{}, model.SafeError{Code: model.ErrInvalidResponse, Key: "error.invalid_response"}
-		}
-		return snapshot, nil
+	if result.Status == http.StatusUnauthorized || result.Status == http.StatusForbidden {
+		return model.UsageSnapshot{}, model.SafeError{Code: model.ErrNotLoggedIn, Key: "error.not_logged_in"}
 	}
-	return model.UsageSnapshot{}, model.SafeError{Code: model.ErrInvalidResponse, Key: "error.invalid_response"}
+	if result.Status != 0 && (result.Status < http.StatusOK || result.Status >= http.StatusMultipleChoices) {
+		return model.UsageSnapshot{}, model.SafeError{Code: model.ErrUnavailable, Key: "error.unavailable"}
+	}
+	snapshot, err := snapshotFromBillingBody([]byte(result.Body), p.now())
+	if err != nil {
+		return model.UsageSnapshot{}, err
+	}
+	if credential, credErr := LoadCredential(p.credentialPath); credErr == nil {
+		snapshot.Plan = p.planLabel(ctx, credential)
+	}
+	return snapshot, nil
 }
 
 func (p *Provider) Reconnect(ctx context.Context) (model.UsageSnapshot, error) {

@@ -95,6 +95,9 @@ func TestCLIPriorityLoginFallbackAndRecovery(t *testing.T) {
 				if err != nil || len(snapshot.Limits) != rows {
 					t.Fatal("quota came from the wrong source")
 				}
+				if snapshot.Plan != "AI PRO" {
+					t.Fatalf("plan = %q, want AI PRO", snapshot.Plan)
+				}
 				if source == "Local LSP" && snapshot.Limits[0].UsedPercent != 25 {
 					t.Fatal("IDE quota was not preserved")
 				}
@@ -104,8 +107,8 @@ func TestCLIPriorityLoginFallbackAndRecovery(t *testing.T) {
 			check("CLI", 3)
 			*now = now.Add(cliInterval - time.Nanosecond)
 			check("CLI", 3)
-			if discoveries.Load() != 0 || requests.Load() != 0 || runner.usageCalls != 1 {
-				t.Fatal("CLI success or its cache contacted the IDE")
+			if discoveries.Load() != 1 || requests.Load() != 1 || runner.usageCalls != 1 {
+				t.Fatalf("CLI success should read the plan once: discoveries=%d requests=%d usage=%d", discoveries.Load(), requests.Load(), runner.usageCalls)
 			}
 			*now = now.Add(time.Nanosecond)
 			runner.raw, runner.err, runner.stderr = nil, process.ErrProcessExited, "You are not logged into Antigravity."

@@ -96,7 +96,14 @@ func TestADragProducesTheSameOrderWhereverItPassed(t *testing.T) {
 	if !slices.Equal(direct, wandering) {
 		t.Fatalf("the route changed the result: straight %v, wandering %v", direct, wandering)
 	}
-	if len(direct) == 0 || direct[len(direct)-1] != "claude" {
+	visible := make([]string, 0, len(direct))
+	for _, id := range direct {
+		switch id {
+		case "claude", "claude-auth", "codex", "antigravity", "grok":
+			visible = append(visible, id)
+		}
+	}
+	if len(visible) == 0 || visible[len(visible)-1] != "claude" {
 		t.Fatalf("dragging the first provider to the bottom did not land it there: %v", direct)
 	}
 }

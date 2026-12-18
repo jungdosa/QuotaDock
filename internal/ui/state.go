@@ -57,6 +57,23 @@ type LaneState struct {
 // cannot turn one brief outage into a blank lane.
 const StaleReadingMaxAge = 5 * time.Minute
 
+// refreshFailure reads a provider error into the lane. A timed-out call
+// sometimes comes back as a bare context error rather than a SafeError, and
+// that used to drop the last usage rows until the next successful refresh.
+func refreshFailure(err error) (model.ErrorCode, string) {
+	var safe model.SafeError
+	if errors.As(err, &safe) {
+		return safe.Code, safe.Key
+	}
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return model.ErrTimeout, "error.timeout"
+	}
+	if err != nil {
+		return model.ErrUnavailable, "error.unavailable"
+	}
+	return model.ErrNone, ""
+}
+
 // transientRefreshError reports whether a failure is the kind that passes on
 // its own. A sign-in that expired or a CLI that is missing needs the user, so
 // those show at once; a request that timed out, a service that did not answer
@@ -121,6 +138,10 @@ func defaultViewState() ViewState {
 		{Provider: model.ProviderCodex3, Name: "Codex 3", Status: model.StatusUnavailable},
 		{Provider: model.ProviderCodex4, Name: "Codex 4", Status: model.StatusUnavailable},
 		{Provider: model.ProviderCodex5, Name: "Codex 5", Status: model.StatusUnavailable},
+		{Provider: model.ProviderGrok2, Name: "Grok 2", Status: model.StatusUnavailable},
+		{Provider: model.ProviderGrok3, Name: "Grok 3", Status: model.StatusUnavailable},
+		{Provider: model.ProviderGrok4, Name: "Grok 4", Status: model.StatusUnavailable},
+		{Provider: model.ProviderGrok5, Name: "Grok 5", Status: model.StatusUnavailable},
 	}}
 }
 func (c *Controller) Config() settings.Config { c.mu.RLock(); defer c.mu.RUnlock(); return c.config }
@@ -144,6 +165,9 @@ func (c *Controller) applyProviderSourceModes(config settings.Config) {
 	if setter, ok := c.coordinator.Providers[model.ProviderCodex].(interface{ SetAccountCount(int) }); ok {
 		setter.SetAccountCount(config.CodexAccounts)
 	}
+	if setter, ok := c.coordinator.Providers[model.ProviderClaude].(interface{ SetAccountCount(int) }); ok {
+		setter.SetAccountCount(claudeAccountCount(config))
+	}
 	for _, id := range model.ClaudeAccountIDs() {
 		implementation := c.coordinator.Provider(id)
 		setter, ok := implementation.(sourceModeSetter)
@@ -157,6 +181,14 @@ func (c *Controller) applyProviderSourceModes(config settings.Config) {
 			value = settings.ConnectionMethodAuth
 		}
 		setter.SetSourceMode(value)
+	}
+	if implementation := c.coordinator.Provider(model.ProviderGrok); implementation != nil {
+		if setter, ok := implementation.(interface{ SetAccountCount(int) }); ok {
+			setter.SetAccountCount(max(1, config.GrokAccounts))
+		}
+		if setter, ok := implementation.(sourceModeSetter); ok {
+			setter.SetSourceMode(config.ConnectionMethods[string(model.ProviderGrok)])
+		}
 	}
 }
 func (c *Controller) State() ViewState {
@@ -213,18 +245,7 @@ func (c *Controller) Refresh(ctx context.Context) ViewState {
 			outcome.Err = model.SafeError{Code: model.ErrUsageUnavailable, Key: "error.usage_unavailable"}
 		}
 		if outcome.Err != nil {
-			var safe model.SafeError
-			switch {
-			case errors.As(outcome.Err, &safe):
-				lane.Error = safe.Code
-				lane.ErrorKey = safe.Key
-			case errors.Is(outcome.Err, context.DeadlineExceeded), errors.Is(outcome.Err, context.Canceled):
-				// A request group can return the context error directly, while
-				// inspection still reports connected with no error code.
-				lane.Error, lane.ErrorKey = model.ErrTimeout, "error.timeout"
-			default:
-				lane.Error, lane.ErrorKey = model.ErrUnavailable, "error.unavailable"
-			}
+			lane.Error, lane.ErrorKey = refreshFailure(outcome.Err)
 			if kept, keep := keepLastReading(prior[lane.Provider], lane.Error, next.LastRefresh); keep {
 				// The lane stays connected and keeps its rows; the error code
 				// rides along so the state log still records the failure and

@@ -48,6 +48,20 @@ func TestAThirdAccountReadsThroughItsOwnFetcherAndReportsAsItself(t *testing.T) 
 
 // The first account accepts an own profile without becoming another lane.
 // The second account and unrelated provider ids cannot claim one here.
+func TestRemovingAClaudeAccountDropsItFromTheRefreshSet(t *testing.T) {
+	provider := newProvider(&fakeClient{versionErr: shared.ErrNotInstalled}, nil, "2.0.0")
+	provider.SetWebAuth(fakeOAuthFetcher{available: true})
+	provider.SetAccountWebAuth(model.ProviderClaude3, fakeOAuthFetcher{available: true})
+	provider.SetAccountCount(3)
+	if len(provider.AdditionalProviders()) != 2 {
+		t.Fatal("three accounts did not expose the second and the third")
+	}
+	provider.SetAccountCount(1)
+	if extra := provider.AdditionalProviders(); extra != nil {
+		t.Fatalf("removed accounts stayed reachable: %v", extra)
+	}
+}
+
 func TestOnlyTheFirstClaudeAccountCanAttachWithoutAddingALane(t *testing.T) {
 	provider := newProvider(&fakeClient{versionErr: shared.ErrNotInstalled}, nil, "2.0.0")
 	fetcher := fakeOAuthFetcher{available: true}

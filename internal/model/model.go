@@ -38,6 +38,10 @@ const (
 	ProviderCodex5      ProviderID = "codex-5"
 	ProviderAntigravity ProviderID = "antigravity"
 	ProviderGrok        ProviderID = "grok"
+	ProviderGrok2       ProviderID = "grok-2"
+	ProviderGrok3       ProviderID = "grok-3"
+	ProviderGrok4       ProviderID = "grok-4"
+	ProviderGrok5       ProviderID = "grok-5"
 )
 
 // ClaudeAccountIDs lists the Claude accounts in display order. The first two

@@ -40,14 +40,29 @@ func TestCreditsSurfaceHidesWhenNothingWasPurchased(t *testing.T) {
 }
 
 func TestGrokConnectionRowOffersTheCLIMethod(t *testing.T) {
-	if methods := connectionMethodsFor(model.ProviderGrok); len(methods) != 1 || methods[0] != connectionMethodCLI {
-		t.Fatalf("Grok connection methods = %v, want [cli]", methods)
+	if methods := connectionMethodsFor(model.ProviderGrok); len(methods) != 2 || methods[0] != connectionMethodCLI || methods[1] != connectionMethodAuth {
+		t.Fatalf("Grok connection methods = %v, want [cli auth]", methods)
 	}
 	title, body, retry := connectionHelpKeys(model.ProviderGrok)
 	if title != i18n.KeyHelpGrokTitle || body != i18n.KeyHelpGrok || retry != i18n.KeyHelpGrokRetry {
 		t.Fatalf("Grok help keys = %s/%s/%s", title, body, retry)
 	}
 	// A disconnected Grok must not read as an active CLI connection.
+	view, window := newTestView(t)
+	defer window.Close()
+	loggedOut := LaneState{Provider: model.ProviderGrok, Status: model.StatusLoggedOut}
+	if got := view.connectionMethodState(loggedOut, connectionMethodAuth); got != connectionMethodPlanned {
+		t.Fatalf("Grok Auth without a browser runtime = %v, want planned", got)
+	}
+	signedIn := LaneState{Provider: model.ProviderGrok, Status: model.StatusConnected, Source: model.SourceWebSignIn}
+	view.config.ConnectionMethods = map[string]string{string(model.ProviderGrok): string(connectionMethodAuth)}
+	view.Actions.WebAuthAvailable = true
+	if got := view.connectionMethodState(signedIn, connectionMethodAuth); got != connectionMethodActive {
+		t.Fatalf("Grok Auth while the browser session serves the lane = %v, want active", got)
+	}
+	if got := view.connectionMethodState(signedIn, connectionMethodCLI); got != connectionMethodAvailable {
+		t.Fatalf("Grok CLI while Auth is selected = %v, want available", got)
+	}
 	disconnected := LaneState{Provider: model.ProviderGrok, Status: model.StatusLoggedOut}
 	if state := connectionMethodStateFor(disconnected, connectionMethodCLI, false); state == connectionMethodActive {
 		t.Fatal("disconnected Grok reported an active CLI method")

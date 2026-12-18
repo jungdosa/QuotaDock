@@ -100,6 +100,14 @@ func TestCLIUsageFixtureSharesNormalization(t *testing.T) {
 	}
 }
 
+func TestResetUnixAcceptsTheCLIClock(t *testing.T) {
+	rfc := time.Date(2026, 10, 7, 2, 24, 33, 0, time.UTC).Unix()
+	clock := time.Date(2026, 12, 20, 2, 35, 52, 0, time.UTC).Unix()
+	if resetUnix("2026-10-07T02:24:33Z") != rfc || resetUnix("12/20/2026 02:35:52") != clock || resetUnix("not-a-time") != 0 {
+		t.Fatal("reset time was not read as UTC")
+	}
+}
+
 func TestCLIVersionGate(t *testing.T) {
 	for _, tc := range []struct {
 		value string
@@ -269,9 +277,6 @@ func TestCLITripLogsReasonWithoutPayload(t *testing.T) {
 		{"output limit", "output_limit", func(f *fakeAGY) { f.err = process.ErrOutputLimit }, false},
 		{"parse", "parse", func(f *fakeAGY) { f.raw = []byte(`{"private-payload-must-not-leak":true}`) }, false},
 		{"turns", "turns_or_tokens", func(f *fakeAGY) { f.raw = fixture(t, "antigravity-agy-agent-turn.json") }, false},
-		{"login", "login_unverified", func(f *fakeAGY) {
-			f.err, f.stderr = process.ErrProcessExited, "Please sign in private-payload-must-not-leak"
-		}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var output bytes.Buffer
@@ -315,7 +320,6 @@ func TestCLILoginFailuresAndTransientBudget(t *testing.T) {
 				f.stderr = "You are not logged into Antigravity."
 			case "stderr":
 				f.stderr = "Please sign in"
-				wantTripped = true
 			case "envelope":
 				f.raw = []byte(`{"status":"ERROR","error":"not logged in"}`)
 			case "timeout":
@@ -364,8 +368,8 @@ func TestCLILanguageServerPriorityAndSwitching(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, _ = client.RetrieveUserQuotaSummary(context.Background())
-	if f.versionCalls != 1 || f.usageCalls != 1 || discoveries != 1 || client.Source() != "CLI" {
-		t.Fatal("cached CLI success must avoid IDE discovery and repeated commands")
+	if f.versionCalls != 1 || f.usageCalls != 1 || discoveries != 2 || client.Source() != "CLI" {
+		t.Fatalf("CLI quota must stay cached while the plan is read once: version=%d usage=%d discoveries=%d source=%s", f.versionCalls, f.usageCalls, discoveries, client.Source())
 	}
 }
 
@@ -437,14 +441,21 @@ func TestCLILoginMessageCannotOverrideSafetyEvidence(t *testing.T) {
 	}
 }
 
-func TestCLIBroadLoginMessagesStillTrip(t *testing.T) {
+func TestCLIBroadLoginMessagesRetryAfterTheInterval(t *testing.T) {
 	for _, phrase := range []string{"Please sign in", "login required", "unauthenticated", "not authenticated", "authentication required"} {
 		t.Run(phrase, func(t *testing.T) {
-			c, f, _ := fakeCLI(t)
+			c, f, now := fakeCLI(t)
 			f.raw = nil
 			f.stderr, f.err = phrase, process.ErrProcessExited
-			if _, err := c.fetch(context.Background()); !errors.Is(err, errCLILoggedOut) || !c.tripped {
-				t.Fatal("broad login text authorized a retry")
+			if _, err := c.fetch(context.Background()); !errors.Is(err, errCLILoggedOut) || c.tripped {
+				t.Fatal("a sign-in failure locked the CLI for the rest of the session")
+			}
+			*now = now.Add(cliInterval)
+			f.err = nil
+			f.stderr = ""
+			f.raw = fixture(t, "antigravity-agy-usage.json")
+			if _, err := c.fetch(context.Background()); err != nil || f.usageCalls != 2 {
+				t.Fatal("the CLI did not retry usage after the sign-in failure")
 			}
 		})
 	}

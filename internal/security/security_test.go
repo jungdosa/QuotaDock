@@ -29,12 +29,12 @@ func TestURLAllowlist(t *testing.T) {
 }
 
 func TestProviderRequestURLAllowlist(t *testing.T) {
-	for _, value := range []string{"https://api.anthropic.com/api/oauth/usage", "https://platform.claude.com/v1/oauth/token", "https://grok.com/grok_api_v2.GrokBuildBilling/GetGrokCreditsConfig"} {
+	for _, value := range []string{"https://api.anthropic.com/api/oauth/usage", "https://platform.claude.com/v1/oauth/token", "https://grok.com/grok_api_v2.GrokBuildBilling/GetGrokCreditsConfig", "https://cli-chat-proxy.grok.com/v1/settings"} {
 		if !IsAllowedProviderRequestURL(value) {
 			t.Errorf("expected provider request URL to be allowed: %s", value)
 		}
 	}
-	for _, value := range []string{"http://api.anthropic.com/api/oauth/usage", "https://anthropic.com/api/oauth/usage", "https://api.anthropic.com.evil.invalid/", "https://user@platform.claude.com/", "https://api.grok.com/", "https://grok.com.evil.invalid/"} {
+	for _, value := range []string{"http://api.anthropic.com/api/oauth/usage", "https://anthropic.com/api/oauth/usage", "https://api.anthropic.com.evil.invalid/", "https://user@platform.claude.com/", "https://api.grok.com/", "https://grok.com.evil.invalid/", "https://cli-chat-proxy.grok.com.evil.invalid/v1/settings", "http://cli-chat-proxy.grok.com/v1/settings"} {
 		if IsAllowedProviderRequestURL(value) {
 			t.Errorf("expected provider request URL to be rejected: %s", value)
 		}
@@ -124,6 +124,11 @@ func TestAuthWebNavigationAllowlist(t *testing.T) {
 		"https://challenges.cloudflare.com.claude.ai/",
 		"https://accounts.x.ai/sign-in",
 		"https://grok.com/?_s=usage",
+		"https://x.com/i/oauth2/authorize",
+		"https://twitter.com/i/oauth2/authorize",
+		"https://accounts.google.com/",
+		"https://appleid.apple.com/",
+		"https://github.com/login",
 	} {
 		if !IsAllowedAuthWebNavigationURL(value) {
 			t.Errorf("expected auth navigation URL to be allowed: %s", value)

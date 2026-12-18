@@ -46,6 +46,8 @@ than take my word for it. At the time of writing it is:
 |---|---|
 | `api.anthropic.com` | Claude usage |
 | `platform.claude.com` | Claude token refresh |
+| `grok.com` | Grok usage and in-session auth fetch |
+| `cli-chat-proxy.grok.com` | Grok plan tier, using the local CLI token |
 | `api.github.com` | Update check |
 | `github.com` | Release asset download, which redirects to the two hosts below |
 | `objects.githubusercontent.com` | Release asset download |
@@ -54,8 +56,9 @@ than take my word for it. At the time of writing it is:
 Update requests carry no credentials. Everything else stays on loopback. There is no
 telemetry, no analytics, and no crash reporting.
 
-A Grok provider is in development on `main` and adds `grok.com` to the same list. It is not
-in any release yet, so it is not in the binary you downloaded.
+The sign-in window may open `claude.ai`, `anthropic.com`, `grok.com`, `x.ai`, `x.com`,
+`twitter.com`, `google.com`, `apple.com`, and `github.com`. Usage reads inside that window
+may only reach `claude.ai` and `grok.com`.
 
 ## Local files
 

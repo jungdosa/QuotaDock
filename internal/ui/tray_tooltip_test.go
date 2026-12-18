@@ -67,8 +67,8 @@ func TestDualClaudeTooltipUsesLabelsAndStaysWithinWindowsLimit(t *testing.T) {
 		trayTooltipTestLane(model.ProviderGrok, "Grok", trayTooltipTestRow(9, "6d 1h")),
 	}}
 	got := BuildTrayTooltip(state, config, i18n.English, time.Time{})
-	if !strings.Contains(got, "Work 42%") || !strings.Contains(got, "Personal 31%") {
-		t.Fatalf("dual Claude labels missing from tooltip: %q", got)
+	if !strings.Contains(got, "Claude CLI 42%") || !strings.Contains(got, "Claude Auth 31%") {
+		t.Fatalf("tooltip did not keep the model names: %q", got)
 	}
 	if units := utf16CodeUnits(got); units > trayTooltipMaxUTF16Units {
 		t.Fatalf("dual-account tooltip UTF-16 units=%d, want <=%d", units, trayTooltipMaxUTF16Units)

@@ -98,11 +98,13 @@ func highestVisibleUsageRow(lane LaneState, config settings.Config) (UsageRowSta
 		if !config.ShowAGGemini && !config.ShowAGClaude {
 			return UsageRowState{}, false
 		}
-	case model.ProviderGrok:
-		if !config.ShowGrok {
-			return UsageRowState{}, false
-		}
 	default:
+		if model.IsGrokAccount(lane.Provider) {
+			if !config.ShowGrok || model.GrokAccountIndex(lane.Provider) > max(1, config.GrokAccounts) {
+				return UsageRowState{}, false
+			}
+			break
+		}
 		return UsageRowState{}, false
 	}
 

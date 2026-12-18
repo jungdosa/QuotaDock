@@ -1,9 +1,11 @@
 package webview
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -19,10 +21,11 @@ func IsAllowedNavigation(raw string) bool { return security.IsAllowedAuthWebNavi
 func IsAllowedFetch(raw string) bool { return security.IsAllowedAuthWebFetchURL(raw) }
 
 type webMessage struct {
-	Kind   string `json:"kind"`
-	Value  string `json:"value"`
-	Status int    `json:"status"`
-	CF     string `json:"cf"`
+	Kind     string `json:"kind"`
+	Value    string `json:"value"`
+	Status   int    `json:"status"`
+	CF       string `json:"cf"`
+	Encoding string `json:"encoding"`
 }
 
 // FetchResult preserves HTTP metadata so callers can distinguish an expired
@@ -55,7 +58,17 @@ func decodeResultMessage(raw string) (kind string, result FetchResult, ok bool) 
 	}
 	switch message.Kind {
 	case "body", "error":
-		return message.Kind, FetchResult{Body: message.Value, Status: message.Status, CF: message.CF}, true
+		body := message.Value
+		if message.Encoding == "base64" {
+			decoded, err := base64.StdEncoding.DecodeString(body)
+			if err != nil {
+				return "", FetchResult{}, false
+			}
+			body = string(decoded)
+		} else if message.Encoding != "" {
+			return "", FetchResult{}, false
+		}
+		return message.Kind, FetchResult{Body: body, Status: message.Status, CF: message.CF}, true
 	}
 	return "", FetchResult{}, false
 }
@@ -102,3 +115,18 @@ func SignedInAt(raw string) bool {
 
 func sleepShort() { time.Sleep(25 * time.Millisecond) }
 func sleepLong()  { time.Sleep(400 * time.Millisecond) }
+
+// postScript sends one body with the page's own cookies. It does not set
+// Authorization: a bearer token is never copied out of the page. The response
+// is base64 because a protobuf body is not text.
+func postScript(requestURL, contentType string, body []byte) string {
+	escapedURL := strings.ReplaceAll(requestURL, `"`, `\"`)
+	escapedType := strings.ReplaceAll(contentType, `"`, `\"`)
+	numbers := make([]string, len(body))
+	for index, value := range body {
+		numbers[index] = strconv.Itoa(int(value))
+	}
+	return `(function(){fetch("` + escapedURL + `",{method:"POST",credentials:"include",headers:{"Accept":"*/*","Content-Type":"` + escapedType + `","x-grpc-web":"1"},body:new Uint8Array([` + strings.Join(numbers, ",") + `])})` +
+		`.then(function(r){return r.arrayBuffer().then(function(buf){var bytes=new Uint8Array(buf);var binary="";for(var i=0;i<bytes.length;i++){binary+=String.fromCharCode(bytes[i]);}window.chrome.webview.postMessage(JSON.stringify({kind:"body",encoding:"base64",status:r.status,cf:r.headers.get("cf-mitigated")||"",value:btoa(binary)}));});})` +
+		`.catch(function(e){window.chrome.webview.postMessage(JSON.stringify({kind:"error",value:String(e)}));});})();`
+}

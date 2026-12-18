@@ -100,8 +100,8 @@ func TestAccountLabelEntriesPersistUserAliasesOnly(t *testing.T) {
 	}
 	view.SetState(dualClaudeTestState())
 	lanes := view.visibleLanes()
-	if len(lanes) < 2 || lanes[0].Name != "Work" || lanes[1].Name != "Personal" {
-		t.Fatalf("stored account labels were not applied to dual Claude lanes: %+v", lanes)
+	if len(lanes) < 2 || lanes[0].Name != "Claude CLI" || lanes[1].Name != "Claude Auth" || accountLabel(view.config, model.ProviderClaude) != "Work" || accountLabel(view.config, model.ProviderClaudeAuth) != "Personal" {
+		t.Fatalf("stored ids replaced the model names or were dropped: %+v", lanes)
 	}
 }
 

@@ -20,4 +20,7 @@ func (*Session) SignIn(context.Context, string, func(string) bool) error { retur
 func (*Session) Fetch(context.Context, func(int, string) (string, bool)) ([]FetchResult, error) {
 	return nil, errUnsupported
 }
+func (*Session) Post(context.Context, string, string, []byte) (FetchResult, error) {
+	return FetchResult{}, errUnsupported
+}
 func (*Session) Close() error { return nil }

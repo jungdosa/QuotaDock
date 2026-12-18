@@ -26,6 +26,12 @@ func (function httpClientFunc) Do(request *http.Request) (*http.Response, error)
 func TestProviderReturnsImplicitZeroSnapshotAndRequiredRequest(t *testing.T) {
 	credentialPath := writeCredentialFile(t, "request-token", time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC), credentialScopePrefix+"profile")
 	client := httpClientFunc(func(request *http.Request) (*http.Response, error) {
+		if request.Method == http.MethodGet && request.URL.String() == settingsEndpoint {
+			if request.Header.Get("Authorization") != "Bearer request-token" || request.Header.Get("Accept") != "application/json" {
+				t.Errorf("settings headers = %v", request.Header)
+			}
+			return response(http.StatusOK, []byte(`{"subscription_tier":"supergrok","subscription_tier_display":"SuperGrok Heavy"}`)), nil
+		}
 		if request.Method != http.MethodPost || request.URL.String() != billingEndpoint {
 			t.Errorf("request = %s %s", request.Method, request.URL)
 		}
@@ -46,13 +52,54 @@ func TestProviderReturnsImplicitZeroSnapshotAndRequiredRequest(t *testing.T) {
 	provider := New(client, credentialPath)
 	provider.now = func() time.Time { return time.Date(2030, 1, 2, 0, 0, 0, 0, time.UTC) }
 	snapshot, err := provider.Refresh(context.Background())
-	if err != nil || snapshot.Provider != model.ProviderGrok || snapshot.Plan != model.PlanUnknown || len(snapshot.Limits) != 1 {
+	if err != nil || snapshot.Provider != model.ProviderGrok || snapshot.Plan != "SUPERGROK HEAVY" || len(snapshot.Limits) != 1 {
 		t.Fatalf("snapshot = %+v, err = %v", snapshot, err)
 	}
 	// This fixture carries no usage field and satisfies every implicit-zero
 	// guard, so the lane reports zero alongside the reset window.
 	if snapshot.Limits[0].UsedPercent != 0 || snapshot.Limits[0].UsageUnknown {
 		t.Fatalf("a guarded usage-less response should read zero: %+v", snapshot.Limits[0])
+	}
+}
+
+func TestGrokPlanAllowlist(t *testing.T) {
+	for raw, want := range map[string]model.Plan{
+		"SuperGrok Heavy":        "SUPERGROK HEAVY",
+		"supergrok_heavy":        "SUPERGROK HEAVY",
+		"SuperHeavy":             "SUPERGROK HEAVY",
+		"SuperGrok":              "SUPERGROK",
+		"SuperGrok Plus":         "SUPERGROK PLUS",
+		"SuperGrok Lite":         "SUPERGROK LITE",
+		"X Premium+":             "X PREMIUM+",
+		"xpremiumplus":           "X PREMIUM+",
+		"Plus":                   "PLUS",
+		"Premium":                "PREMIUM",
+		"Super":                  "SUPER",
+		"Ultra":                  "ULTRA",
+		"Free":                   "FREE",
+		"SuperGrok Business":     model.PlanUnknown,
+		"person@example.invalid": model.PlanUnknown,
+		"<script>":               model.PlanUnknown,
+		"":                       model.PlanUnknown,
+	} {
+		if got := canonicalGrokPlan(raw); got != want {
+			t.Errorf("canonicalGrokPlan(%q) = %q, want %q", raw, got, want)
+		}
+	}
+}
+
+func TestSettingsFailureKeepsUsageAndHidesPlan(t *testing.T) {
+	credentialPath := writeCredentialFile(t, "settings-token", time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC), credentialScopePrefix+"profile")
+	provider := New(httpClientFunc(func(request *http.Request) (*http.Response, error) {
+		if request.URL.String() == settingsEndpoint {
+			return response(http.StatusForbidden, []byte(`{"error":"no"}`)), nil
+		}
+		return response(http.StatusOK, fixture(t, "grok-billing-week.bin")), nil
+	}), credentialPath)
+	provider.now = func() time.Time { return time.Date(2030, 1, 2, 0, 0, 0, 0, time.UTC) }
+	snapshot, err := provider.Refresh(context.Background())
+	if err != nil || snapshot.Plan != model.PlanUnknown || len(snapshot.Limits) != 1 {
+		t.Fatalf("snapshot = %+v, err = %v", snapshot, err)
 	}
 }
 
